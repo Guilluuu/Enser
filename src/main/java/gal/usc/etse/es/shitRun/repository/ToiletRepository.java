@@ -1,0 +1,44 @@
+package gal.usc.etse.es.shitRun.repository;
+
+import gal.usc.etse.es.shitRun.model.entity.Toilet;
+import org.jspecify.annotations.NullMarked;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@NullMarked
+@Repository
+public interface ToiletRepository extends JpaRepository<Toilet, UUID> {
+    Page<Toilet> findByCityIgnoreCase(String city, Pageable pageable);
+
+    Page<Toilet> findByTierIgnoreCase(String tier, Pageable pageable);
+
+    Page<Toilet> findByCityIgnoreCaseAndTierIgnoreCase(String city, String tier, Pageable pageable);
+
+    @Query("SELECT t FROM Toilet t WHERE t.latitude BETWEEN :minLat AND :maxLat AND t.longitude BETWEEN :minLng AND :maxLng")
+    List<Toilet> findInBoundingBox(
+            @Param("minLat") BigDecimal minLat,
+            @Param("maxLat") BigDecimal maxLat,
+            @Param("minLng") BigDecimal minLng,
+            @Param("maxLng") BigDecimal maxLng
+    );
+
+    @Query(value = "SELECT * FROM toilets t WHERE LOWER(t.city) = LOWER(:city) ORDER BY t.average_stars DESC LIMIT 1", nativeQuery = true)
+    Optional<Toilet> findTopByCityIgnoreCase(@Param("city") String city);
+
+    @Query("SELECT DISTINCT t.city FROM Toilet t WHERE t.city IS NOT NULL")
+    List<String> findDistinctCities();
+
+    @Modifying
+    @Query("UPDATE Toilet t SET t.hasGoldenCrown = false WHERE LOWER(t.city) = LOWER(:city)")
+    void removeAllGoldenCrownsByCity(@Param("city") String city);
+}

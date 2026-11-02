@@ -1,0 +1,63 @@
+package gal.usc.etse.es.shitRun.controller;
+
+import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
+import gal.usc.etse.es.shitRun.model.entity.User;
+import gal.usc.etse.es.shitRun.service.ReviewService;
+import gal.usc.etse.es.shitRun.service.UserService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.NullMarked;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
+
+import java.util.UUID;
+
+@NullMarked
+@RestController
+@Tag(name = "reviews-controller", description = "Opinions, ratings and toilet feedback")
+@RequiredArgsConstructor
+public class ReviewController {
+    private final ReviewService reviewService;
+    private final UserService userService;
+
+    @PostMapping(path = "toilets/{toiletId}/reviews", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('review:create')")
+    @Operation(summary = "Submit a review", description = "Rate and review a toilet, updating its average stars, tier, and gaining user XP")
+    public ResponseEntity<ReviewDto> create(
+            @PathVariable UUID toiletId,
+            @RequestBody @Valid ReviewDto reviewDto,
+            Authentication authentication
+    ) {
+        User user = userService.loadUserByUsername(authentication.getName());
+        ReviewDto created = reviewService.create(toiletId, reviewDto, user.getUuid());
+
+        return ResponseEntity
+                .created(MvcUriComponentsBuilder.fromMethodName(ReviewController.class, "getById", created.id()).build().toUri())
+                .body(created);
+    }
+
+    @PutMapping(path = "reviews/{id}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('review:update')")
+    @Operation(summary = "Update your review", description = "Edit your own review and recalculate toilet statistics without awarding XP")
+    public ResponseEntity<ReviewDto> update(
+            @PathVariable UUID id,
+            @RequestBody @Valid ReviewDto reviewDto,
+            Authentication authentication
+    ) {
+        User user = userService.loadUserByUsername(authentication.getName());
+        return ResponseEntity.ok(reviewService.update(id, reviewDto, user.getUuid()));
+    }
+
+    @GetMapping(path = "reviews/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('review:read')")
+    @Operation(summary = "Get review detail", description = "Retrieve a review by its ID")
+    public ResponseEntity<ReviewDto> getById(@PathVariable UUID id) {
+        return ResponseEntity.ok(reviewService.getById(id));
+    }
+}

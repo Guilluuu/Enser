@@ -1,0 +1,107 @@
+### Admin login
+POST http://localhost:18080/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "1234"
+}
+
+> {%
+    client.global.set("admin_token", response.headers.valueOf("Authorization"));
+%}
+
+### User login
+POST http://localhost:18080/auth/login
+Content-Type: application/json
+
+{
+  "username": "user",
+  "password": "1234"
+}
+
+> {%
+    client.global.set("user_token", response.headers.valueOf("Authorization"));
+%}
+
+### Get all toilets
+GET http://localhost:18080/toilets?city=Santiago de Compostela
+Accept: application/json
+Authorization: {{admin_token}}
+
+### Get toilets in map bounding box
+GET http://localhost:18080/toilets/map?minLat=42.0&maxLat=43.5&minLng=-9.0&maxLng=-8.0
+Accept: application/json
+Authorization: {{admin_token}}
+
+### Get a toilet by ID
+GET http://localhost:18080/toilets/11111111-1111-1111-1111-111111111111
+Accept: application/json
+Authorization: {{admin_token}}
+
+### Create a new toilet
+POST http://localhost:18080/toilets
+Content-Type: application/json
+Authorization: {{user_token}}
+
+{
+  "latitude": 42.8795,
+  "longitude": -8.5460,
+  "city": "Santiago de Compostela"
+}
+
+### Get toilet of the month
+GET http://localhost:18080/toilets/month?city=Santiago de Compostela
+Accept: application/json
+Authorization: {{admin_token}}
+
+### Admin: Recalculate toilet of the month
+POST http://localhost:18080/toilets/month/recalculate?city=Santiago de Compostela
+Authorization: {{admin_token}}
+
+### Get reviews of a toilet
+GET http://localhost:18080/toilets/11111111-1111-1111-1111-111111111111/reviews
+Accept: application/json
+Authorization: {{admin_token}}
+
+### Post a review for a toilet (awards points + checks achievements)
+POST http://localhost:18080/toilets/22222222-2222-2222-2222-222222222222/reviews
+Content-Type: application/json
+Authorization: {{user_token}}
+
+{
+  "stars": 5,
+  "opinionText": "Excelente baño público, todo reluciente.",
+  "hasPaper": true,
+  "isAccessible": true,
+  "smellScore": 5,
+  "cleanScore": 5,
+  "hasMirror": true,
+  "hasDryer": true,
+  "hasShowers": false,
+  "hasDiaperTable": true,
+  "hasBenches": false
+}
+
+### Get user me profile (shows updated points and level)
+GET http://localhost:18080/users/me
+Accept: application/json
+Authorization: {{user_token}}
+
+### List all achievements
+GET http://localhost:18080/achievements
+Accept: application/json
+Authorization: {{user_token}}
+
+### Get user unlocked achievements
+GET http://localhost:18080/users/00000000-0000-0000-0000-000000000002/achievements
+Accept: application/json
+Authorization: {{user_token}}
+
+### Refresh token
+POST http://localhost:18080/auth/refresh
+Authorization: {{user_token}}
+
+### User logout
+POST http://localhost:18080/auth/logout
+Authorization: {{user_token}}
