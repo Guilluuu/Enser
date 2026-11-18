@@ -2,12 +2,12 @@ services:
   sql:
     image: postgres
     ports:
-      - "15432:5432"
+      - "127.0.0.1:15432:5432"
     environment:
-      POSTGRES_PASSWORD: admin
-      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: ${ENSER_DB_PASSWORD:-admin}
+      POSTGRES_USER: ${ENSER_DB_USER:-admin}
       POSTGRES_DB: library
   redis:
     image: redis:alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"

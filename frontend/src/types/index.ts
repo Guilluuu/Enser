@@ -21,10 +21,6 @@ export interface Toilet {
   createdAt: string;
 }
 
-export interface ToiletDetail extends Toilet {
-  reviewsCount?: number;
-}
-
 export interface Review {
   id: string;
   userId: string;

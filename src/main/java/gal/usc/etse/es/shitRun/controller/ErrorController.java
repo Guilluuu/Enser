@@ -3,6 +3,7 @@ package gal.usc.etse.es.shitRun.controller;
 import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
 import gal.usc.etse.es.shitRun.exception.DuplicateUserException;
 import gal.usc.etse.es.shitRun.exception.InvalidRefreshTokenException;
+import gal.usc.etse.es.shitRun.exception.InvalidReviewPatchException;
 import gal.usc.etse.es.shitRun.exception.ReviewNotFoundException;
 import gal.usc.etse.es.shitRun.exception.ToiletNotFoundException;
 import io.jsonwebtoken.JwtException;
@@ -10,6 +11,8 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.access.AccessDeniedException;
@@ -22,6 +25,32 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ErrorController extends ResponseEntityExceptionHandler {
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ErrorResponse handle(DataIntegrityViolationException ex) {
+        return problem(ex, HttpStatus.CONFLICT, "Data conflict", "The operation conflicts with existing data.", "data-conflict");
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public ErrorResponse handle(DataAccessException ex) {
+        return problem(ex, HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable", "Data storage is temporarily unavailable.", "storage-unavailable");
+    }
+
+    private ErrorResponse problem(Exception ex, HttpStatus status, String title, String detail, String type) {
+        ProblemDetail error = ProblemDetail.forStatusAndDetail(status, detail);
+        error.setTitle(title);
+        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", type).build().toUri());
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(InvalidReviewPatchException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    @ApiResponse(responseCode = "400", content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
+    public ErrorResponse handle(InvalidReviewPatchException ex) {
+        return problem(ex, HttpStatus.BAD_REQUEST, "Invalid review patch", ex.getMessage(), "invalid-review-patch");
+    }
+
     @ExceptionHandler(ToiletNotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
     @ApiResponse(
@@ -31,12 +60,7 @@ public class ErrorController extends ResponseEntityExceptionHandler {
             )
     )
     public ErrorResponse handle(ToiletNotFoundException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-        error.setDetail("The toilet with ID=" + ex.getId() + " cannot be found.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "toilet-not-found").build().toUri());
-        error.setTitle("Toilet not found");
-
-        return ErrorResponse.builder(ex, error).build();
+        return problem(ex, HttpStatus.NOT_FOUND, "Toilet not found", "The toilet with ID=" + ex.getId() + " cannot be found.", "toilet-not-found");
     }
 
     @ExceptionHandler(ReviewNotFoundException.class)
@@ -48,12 +72,7 @@ public class ErrorController extends ResponseEntityExceptionHandler {
             )
     )
     public ErrorResponse handle(ReviewNotFoundException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-        error.setDetail("The review with ID=" + ex.getId() + " cannot be found.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "review-not-found").build().toUri());
-        error.setTitle("Review not found");
-
-        return ErrorResponse.builder(ex, error).build();
+        return problem(ex, HttpStatus.NOT_FOUND, "Review not found", "The review with ID=" + ex.getId() + " cannot be found.", "review-not-found");
     }
 
     @ExceptionHandler(DuplicateReviewException.class)
@@ -65,22 +84,13 @@ public class ErrorController extends ResponseEntityExceptionHandler {
             )
     )
     public ErrorResponse handle(DuplicateReviewException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.CONFLICT);
-        error.setDetail("Ya has publicado una reseña para este baño. Puedes editar la reseña existente.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "duplicate-review").build().toUri());
-        error.setTitle("Review already exists");
-
-        return ErrorResponse.builder(ex, error).build();
+        return problem(ex, HttpStatus.CONFLICT, "Review already exists", "Ya has publicado una reseña para este baño. Puedes editar la reseña existente.", "duplicate-review");
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
     public ErrorResponse handle(AccessDeniedException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
-        error.setTitle("Access denied");
-        error.setDetail("No tienes permiso para realizar esta operación.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "access-denied").build().toUri());
-        return ErrorResponse.builder(ex, error).build();
+        return problem(ex, HttpStatus.FORBIDDEN, "Access denied", "No tienes permiso para realizar esta operación.", "access-denied");
     }
 
     @ExceptionHandler(BadCredentialsException.class)
@@ -92,12 +102,7 @@ public class ErrorController extends ResponseEntityExceptionHandler {
             )
     )
     public ErrorResponse handle(BadCredentialsException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        error.setDetail("Provided credentials do not match any registered user");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "bad-credentials").build().toUri());
-        error.setTitle(ex.getMessage());
-
-        return ErrorResponse.builder(ex, error).build();
+        return problem(ex, HttpStatus.UNAUTHORIZED, ex.getMessage(), "Provided credentials do not match any registered user", "bad-credentials");
     }
 
     @ExceptionHandler(JwtException.class)
@@ -109,12 +114,7 @@ public class ErrorController extends ResponseEntityExceptionHandler {
             )
     )
     public ErrorResponse handle(JwtException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        error.setDetail(ex.getMessage());
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "expired-token").build().toUri());
-        error.setTitle("The token has expired");
-
-        return ErrorResponse.builder(ex, error).build();
+        return problem(ex, HttpStatus.UNAUTHORIZED, "The token has expired", "The access token is invalid or has expired.", "expired-token");
     }
 
     @ExceptionHandler(DuplicateUserException.class)
@@ -126,12 +126,7 @@ public class ErrorController extends ResponseEntityExceptionHandler {
             )
     )
     public ErrorResponse handle(DuplicateUserException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.CONFLICT);
-        error.setDetail("Username " + ex.getUser().getUsername() + " already exists in the database.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "duplicated-user").build().toUri());
-        error.setTitle("User already exists!");
-
-        return ErrorResponse.builder(ex, error).build();
+        return problem(ex, HttpStatus.CONFLICT, "User already exists!", "Username " + ex.getUsername() + " already exists in the database.", "duplicated-user");
     }
 
     @ExceptionHandler(InvalidRefreshTokenException.class)
@@ -143,11 +138,6 @@ public class ErrorController extends ResponseEntityExceptionHandler {
             )
     )
     public ErrorResponse handle(InvalidRefreshTokenException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        error.setDetail("Refresh token " + ex.getToken() + " is invalid");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "refresh-token-user").build().toUri());
-        error.setTitle("Invalid refresh token!");
-
-        return ErrorResponse.builder(ex, error).build();
+        return problem(ex, HttpStatus.UNAUTHORIZED, "Invalid refresh token!", "The refresh token is invalid or has expired.", "refresh-token-user");
     }
 }

@@ -64,6 +64,7 @@ public class ToiletImageController {
 
             return ResponseEntity.ok()
                     .header(HttpHeaders.CONTENT_TYPE, contentType)
+                    .header("X-Content-Type-Options", "nosniff")
                     .body(resource);
         } catch (MalformedURLException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image path", e);

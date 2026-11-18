@@ -20,6 +20,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -32,15 +33,18 @@ public class ReviewService {
     private final ToiletService toiletService;
     private final UserRepository userRepository;
     private final GamificationService gamificationService;
+    private final ReviewPatch reviewPatch;
 
     @Transactional
     public ReviewDto create(UUID toiletId, ReviewDto dto, UUID userId) {
+        // Lock order: author, toilet, then the newly inserted review.
+        User user = userRepository.findByUuidForUpdate(userId)
+                .orElseThrow(() -> new UsernameNotFoundException(userId.toString()));
         if (reviewRepository.existsByUserUuidAndToiletId(userId, toiletId)) {
             throw new DuplicateReviewException(userId, toiletId);
         }
 
-        Toilet toilet = toiletService.getEntity(toiletId);
-        User user = userRepository.findById(userId).orElseThrow(() -> new UsernameNotFoundException(userId.toString()));
+        Toilet toilet = toiletService.lockEntity(toiletId);
 
         Review review = new Review()
                 .setUser(user)
@@ -62,11 +66,26 @@ public class ReviewService {
 
     @Transactional
     public ReviewDto update(UUID id, ReviewDto dto, UUID userId) {
-        Review review = reviewRepository.findById(id).orElseThrow(() -> new ReviewNotFoundException(id));
+        return update(getOwnedReview(id, userId), dto);
+    }
+
+    @Transactional
+    public ReviewDto patch(UUID id, JsonNode operations, UUID userId) {
+        Review review = getOwnedReview(id, userId);
+        ReviewDto patched = reviewPatch.apply(operations, ReviewDto.from(review));
+        return update(review, patched);
+    }
+
+    private Review getOwnedReview(UUID id, UUID userId) {
+        Review review = reviewRepository.findByIdForUpdate(id).orElseThrow(() -> new ReviewNotFoundException(id));
         if (!review.getUser().getUuid().equals(userId)) {
             throw new AccessDeniedException("Solo puedes editar tus propias reseñas.");
         }
+        return review;
+    }
 
+    private ReviewDto update(Review review, ReviewDto dto) {
+        toiletService.lockEntity(review.getToilet().getId());
         applyEditableFields(review, dto);
         Review saved = reviewRepository.save(review);
         toiletService.recalculateStats(review.getToilet().getId());

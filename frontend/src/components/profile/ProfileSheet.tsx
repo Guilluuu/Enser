@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { X, LogOut, Trophy, Zap, Award, CheckCircle2, Lock } from 'lucide-react';
+import React from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { X, LogOut, Trophy, Zap, Award, Lock } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { usersApi, authApi } from '../../api/endpoints';
 import { Achievement, UserAchievement } from '../../types';
@@ -13,36 +14,31 @@ const LEVEL_THRESHOLDS = [0, 50, 150, 300, 500, 750, 1000];
 
 export const ProfileSheet: React.FC<ProfileSheetProps> = ({ isOpen, onClose }) => {
   const { user, clearAuth } = useAuthStore();
-  const [achievements, setAchievements] = useState<UserAchievement[]>([]);
-  const [allAchievements, setAllAchievements] = useState<Achievement[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (isOpen && user?.uuid) {
-      setLoading(true);
-      Promise.all([
-        usersApi.getUserAchievements(user.uuid),
-        usersApi.getAllAchievements(),
-      ])
-        .then(([userAchs, allAchs]) => {
-          setAchievements(userAchs || []);
-          setAllAchievements(allAchs || []);
-        })
-        .catch(console.error)
-        .finally(() => setLoading(false));
-    }
-  }, [isOpen, user]);
+  const queryClient = useQueryClient();
+  const { data: achievements = [], isLoading: loadingUser } = useQuery<UserAchievement[]>({
+    queryKey: ['users', user?.uuid, 'achievements'],
+    queryFn: () => usersApi.getUserAchievements(user!.uuid),
+    enabled: isOpen && !!user?.uuid,
+  });
+  const { data: allAchievements = [], isLoading: loadingCatalogue } = useQuery<Achievement[]>({
+    queryKey: ['achievements'],
+    queryFn: usersApi.getAllAchievements,
+    enabled: isOpen && !!user?.uuid,
+  });
+  const loading = loadingUser || loadingCatalogue;
 
   if (!isOpen || !user) return null;
 
   const handleLogout = async () => {
     try {
       await authApi.logout();
-    } catch (e) {
-      console.error(e);
+    } catch {
+      // Local state must still be cleared if the server is unreachable.
+    } finally {
+      clearAuth();
+      queryClient.clear();
+      onClose();
     }
-    clearAuth();
-    onClose();
   };
 
   const currentPoints = user.points || 0;
@@ -133,7 +129,7 @@ export const ProfileSheet: React.FC<ProfileSheetProps> = ({ isOpen, onClose }) =
             ) : (
               <div className="grid grid-cols-2 gap-2.5">
                 {allAchievements.map((ach) => {
-                  const unlocked = achievements.some((uAch) => uAch.achievement?.id === ach.id || (uAch as any).id === ach.id);
+                  const unlocked = achievements.some((uAch) => uAch.achievement.id === ach.id);
                   return (
                     <div
                       key={ach.id}

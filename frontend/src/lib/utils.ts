@@ -1,25 +1,4 @@
-import { type ClassValue, clsx } from 'clsx';
-import { twMerge } from 'tailwind-merge';
-import { Tier } from '../types';
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
-
-export function getTierColor(tier: Tier): string {
-  switch (tier) {
-    case 'BRONZE':
-      return '#855331';
-    case 'SILVER':
-      return '#64748b';
-    case 'GOLD':
-      return '#d97706';
-    case 'DIAMOND':
-      return '#0284c7';
-    default:
-      return '#71717a';
-  }
-}
+import type { Tier } from '../types';
 
 export function getTierBadgeClasses(tier: Tier): string {
   switch (tier) {

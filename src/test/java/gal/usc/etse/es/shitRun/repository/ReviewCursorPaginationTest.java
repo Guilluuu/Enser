@@ -5,6 +5,7 @@ import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
 import gal.usc.etse.es.shitRun.model.entity.*;
 import gal.usc.etse.es.shitRun.service.GamificationService;
 import gal.usc.etse.es.shitRun.service.ReviewService;
+import gal.usc.etse.es.shitRun.service.ReviewPatch;
 import gal.usc.etse.es.shitRun.service.ToiletService;
 import jakarta.persistence.EntityManager;
 import org.hibernate.SessionFactory;
@@ -75,7 +76,7 @@ class ReviewCursorPaginationTest {
         toiletId = toilet.getId();
         em.getTransaction().commit();
         service = new ReviewService(new JpaRepositoryFactory(em).getRepository(ReviewRepository.class),
-                mock(ToiletService.class), mock(UserRepository.class), mock(GamificationService.class));
+                mock(ToiletService.class), mock(UserRepository.class), mock(GamificationService.class), mock(ReviewPatch.class));
     }
 
     @AfterEach

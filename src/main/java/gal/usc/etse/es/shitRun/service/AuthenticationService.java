@@ -11,24 +11,25 @@ import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.resilience.annotation.ConcurrencyLimit;
-import org.springframework.resilience.annotation.Retryable;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
 import java.security.KeyPair;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.*;
-import java.util.concurrent.TimeUnit;
+import java.util.Date;
+import java.util.HexFormat;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -38,145 +39,121 @@ public class AuthenticationService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final StringRedisTemplate redis;
 
     @Value("${auth.jwt.ttl:PT15M}")
     private Duration tokenTTL;
-
-    @Value("${auth.refresh.ttl:PT72H}")
+    @Value("${auth.refresh.ttl:P7D}")
     private Duration refreshTTL;
 
-    @Retryable(
-            maxRetries = 3,
-            delay = 300,
-            jitter = 50,
-            timeUnit = TimeUnit.MILLISECONDS,
-            multiplier = 2
-    )
-    @ConcurrencyLimit(10)
-    public User login(User user) throws AuthenticationException {
-        Authentication auth = authenticationManager.authenticate(
-                UsernamePasswordAuthenticationToken.unauthenticated(user.username(), user.password())
-        );
-
-        gal.usc.etse.es.shitRun.model.entity.User userEntity = userRepository.findByUsername(auth.getName())
-                .orElseThrow(() -> new UsernameNotFoundException(auth.getName()));
-
-        List<String> roles = auth.getAuthorities()
-                .stream()
-                .filter(authority -> authority instanceof SimpleGrantedAuthority)
-                .map(GrantedAuthority::getAuthority)
-                .toList();
-
-        String token = Jwts.builder()
-                .subject(userEntity.getUuid().toString())
-                .issuedAt(Date.from(Instant.now()))
-                .expiration(Date.from(Instant.now().plus(tokenTTL)))
-                .notBefore(Date.from(Instant.now()))
-                .claim("username", userEntity.getUsername())
-                .claim("roles", roles)
-                .signWith(keyPair.getPrivate())
-                .compact();
-
-        return new User(
-                userEntity.getUuid(),
-                userEntity.getUsername(),
-                token,
-                userEntity.getEmail(),
-                userEntity.getPoints(),
-                userEntity.getLevel(),
-                userEntity.getCreatedAt(),
-                new HashSet<>(roles)
-        );
+    public record LoginResult(User user, String accessToken, String sessionVersion) {
+        @Override public String toString() { return "LoginResult[user=" + user + "]"; }
     }
 
-    public User login(String refreshToken) throws InvalidRefreshTokenException {
-        Optional<RefreshToken> token = refreshTokenRepository.findByToken(refreshToken);
-
-        if (token.isPresent()) {
-            UUID userUuid = UUID.fromString(token.get().getUser());
-            var user = userRepository.findById(userUuid)
-                    .orElseThrow(() -> new UsernameNotFoundException(token.get().getUser()));
-
-            return loginWithEntity(user);
+    public LoginResult login(User credentials) {
+        String username = credentials.username();
+        if (username == null || username.isBlank()) {
+            username = userRepository.findByEmail(credentials.email() == null ? "" : credentials.email())
+                    .map(gal.usc.etse.es.shitRun.model.entity.User::getUsername)
+                    .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
         }
-
-        throw new InvalidRefreshTokenException(refreshToken);
+        var auth = authenticationManager.authenticate(
+                UsernamePasswordAuthenticationToken.unauthenticated(username, credentials.password()));
+        var user = userRepository.findByUsername(auth.getName())
+                .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+        return issueToken(user, loginVersion(user.getUuid().toString()));
     }
 
-    public User loginWithEntity(gal.usc.etse.es.shitRun.model.entity.User userEntity) {
-        List<String> roles = userEntity.getRoles().stream()
-                .map(role -> "ROLE_" + role.getRolename())
-                .toList();
-
-        String token = Jwts.builder()
-                .subject(userEntity.getUuid().toString())
-                .issuedAt(Date.from(Instant.now()))
-                .expiration(Date.from(Instant.now().plus(tokenTTL)))
-                .notBefore(Date.from(Instant.now()))
-                .claim("username", userEntity.getUsername())
-                .claim("roles", roles)
-                .signWith(keyPair.getPrivate())
-                .compact();
-
-        return new User(
-                userEntity.getUuid(),
-                userEntity.getUsername(),
-                token,
-                userEntity.getEmail(),
-                userEntity.getPoints(),
-                userEntity.getLevel(),
-                userEntity.getCreatedAt(),
-                new HashSet<>(roles)
-        );
+    public LoginResult login(String refreshToken) {
+        RefreshToken token = refreshTokenRepository.findById(refreshToken)
+                .orElseThrow(InvalidRefreshTokenException::new);
+        String version = token.getSessionVersion();
+        if (version == null || !version.equals(currentVersion(token.getUser()))) {
+            throw new InvalidRefreshTokenException();
+        }
+        // SET NX makes consumption single-use across processes; keys contain a digest, never the token.
+        if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(
+                "auth:used-refresh:" + digest(refreshToken), "1", refreshTTL))) {
+            throw new InvalidRefreshTokenException();
+        }
+        refreshTokenRepository.deleteById(refreshToken);
+        var user = userRepository.findById(UUID.fromString(token.getUser()))
+                .orElseThrow(InvalidRefreshTokenException::new);
+        return issueToken(user, version);
     }
 
-    public String regenerateRefreshToken(User user) {
-        UUID uuid = UUID.randomUUID();
-        RefreshToken refreshToken = new RefreshToken(uuid.toString(), user.uuid().toString(), refreshTTL.toSeconds());
-        refreshTokenRepository.deleteAllByUser(user.uuid().toString());
-        refreshTokenRepository.save(refreshToken);
-
-        return refreshToken.getToken();
+    private LoginResult issueToken(gal.usc.etse.es.shitRun.model.entity.User entity, String version) {
+        Instant now = Instant.now();
+        String token = Jwts.builder().subject(entity.getUuid().toString()).id(UUID.randomUUID().toString())
+                .issuedAt(Date.from(now)).expiration(Date.from(now.plus(tokenTTL))).notBefore(Date.from(now))
+                .claim("username", entity.getUsername())
+                .claim("roles", entity.getAuthorities().stream().map(a -> a.getAuthority()).toList())
+                .claim("sessionVersion", version).signWith(keyPair.getPrivate()).compact();
+        return new LoginResult(User.from(entity), token, version);
     }
+
+    public String regenerateRefreshToken(LoginResult login) {
+        RefreshToken token = new RefreshToken(UUID.randomUUID().toString(), login.user().uuid().toString(),
+                refreshTTL.toSeconds(), login.sessionVersion());
+        refreshTokenRepository.deleteAllByUser(token.getUser());
+        refreshTokenRepository.save(token);
+        return token.getToken();
+    }
+
+    public Duration refreshTTL() { return refreshTTL; }
 
     public void invalidateTokens(String userUuid) {
+        // A persistent generation also invalidates access tokens and refreshes racing with logout.
+        redis.opsForValue().set("auth:version:" + userUuid, UUID.randomUUID().toString());
         refreshTokenRepository.deleteAllByUser(userUuid);
     }
 
-    public User parseJWT(String token) throws JwtException {
-        Claims claims = Jwts.parser()
-                .verifyWith(keyPair.getPublic())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+    public User parseJWT(String token) {
+        Claims claims = Jwts.parser().verifyWith(keyPair.getPublic()).build().parseSignedClaims(token).getPayload();
+        String version = claims.get("sessionVersion", String.class);
+        if (version == null || !version.equals(currentVersion(claims.getSubject()))) {
+            throw new JwtException("Revoked token");
+        }
+        UUID uuid = UUID.fromString(claims.getSubject());
+        return User.from(userRepository.findById(uuid)
+                .orElseThrow(() -> new UsernameNotFoundException("Unknown token subject")));
+    }
 
-        String sub = claims.getSubject();
-        UUID userUuid = UUID.fromString(sub);
-        var user = userRepository.findById(userUuid);
+    private String currentVersion(String user) {
+        return redis.opsForValue().get("auth:version:" + user);
+    }
 
-        if (user.isPresent()) {
-            return User.from(user.get());
-        } else {
-            throw new UsernameNotFoundException("User not found: " + sub);
+    private String loginVersion(String user) {
+        String version = currentVersion(user);
+        if (version == null) {
+            redis.opsForValue().setIfAbsent("auth:version:" + user, UUID.randomUUID().toString());
+            version = currentVersion(user);
+            if (version == null) throw new DataAccessResourceFailureException("Cannot establish authentication session");
+        }
+        return version;
+    }
+
+    private static String digest(String token) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
         }
     }
 
     public RoleHierarchy loadRoleHierarchy() {
         RoleHierarchyImpl.Builder builder = RoleHierarchyImpl.withRolePrefix("");
-
         roleRepository.findAll().forEach(role -> {
             if (!role.getIncludes().isEmpty()) {
                 builder.role("ROLE_" + role.getRolename()).implies(
-                        role.getIncludes().stream().map(i -> "ROLE_" + i.getRolename()).toArray(String[]::new)
-                );
+                        role.getIncludes().stream().map(i -> "ROLE_" + i.getRolename()).toArray(String[]::new));
             }
             if (!role.getPermissions().isEmpty()) {
                 builder.role("ROLE_" + role.getRolename()).implies(
-                        role.getPermissions().stream().map(p -> p.getResource() + ":" + p.getAction()).toArray(String[]::new)
-                );
+                        role.getPermissions().stream().map(p -> p.getResource() + ":" + p.getAction()).toArray(String[]::new));
             }
         });
-
         return builder.build();
     }
 }

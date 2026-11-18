@@ -19,7 +19,7 @@ class ReviewCursorTest {
     private final UUID toiletId = UUID.randomUUID();
     private final ReviewRepository reviews = mock(ReviewRepository.class);
     private final ReviewService service = new ReviewService(reviews, mock(ToiletService.class),
-            mock(UserRepository.class), mock(GamificationService.class));
+            mock(UserRepository.class), mock(GamificationService.class), mock(ReviewPatch.class));
 
     @Test
     void roundTripsFullTimestampPrecisionAndUuid() {

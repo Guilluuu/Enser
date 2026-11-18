@@ -35,3 +35,9 @@ out/
 
 ### VS Code ###
 .vscode/
+
+# Local credentials and signing keys
+.env
+.env.*
+*.p12
+*.pem

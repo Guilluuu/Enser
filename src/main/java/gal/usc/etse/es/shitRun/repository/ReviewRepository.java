@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 
 import java.util.List;
 import java.time.LocalDateTime;
@@ -18,6 +20,10 @@ import java.util.UUID;
 @NullMarked
 @Repository
 public interface ReviewRepository extends JpaRepository<Review, UUID> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM Review e WHERE e.id = :id")
+    Optional<Review> findByIdForUpdate(@Param("id") UUID id);
+
     Page<Review> findByToiletId(UUID toiletId, Pageable pageable);
 
     @Query("SELECT r FROM Review r JOIN FETCH r.user WHERE r.toilet.id = :toiletId ORDER BY r.createdAt DESC, r.id DESC")
@@ -31,8 +37,6 @@ public interface ReviewRepository extends JpaRepository<Review, UUID> {
     List<Review> findAfterByToiletId(@Param("toiletId") UUID toiletId,
                                    @Param("createdAt") LocalDateTime createdAt,
                                    @Param("id") UUID id, Limit limit);
-
-    List<Review> findByToiletId(UUID toiletId);
 
     List<Review> findByUserUuid(UUID userId);
 

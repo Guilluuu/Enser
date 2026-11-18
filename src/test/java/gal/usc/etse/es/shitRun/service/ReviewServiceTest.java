@@ -24,7 +24,7 @@ class ReviewServiceTest {
     private final ToiletService toilets = mock(ToiletService.class);
     private final UserRepository users = mock(UserRepository.class);
     private final GamificationService gamification = mock(GamificationService.class);
-    private final ReviewService service = new ReviewService(reviews, toilets, users, gamification);
+    private final ReviewService service = new ReviewService(reviews, toilets, users, gamification, mock(ReviewPatch.class));
     private final UUID userId = UUID.randomUUID();
     private final UUID toiletId = UUID.randomUUID();
     private final UUID reviewId = UUID.randomUUID();
@@ -47,7 +47,7 @@ class ReviewServiceTest {
 
     @Test
     void updatesOwnReviewAndPreservesIdentity() {
-        when(reviews.findById(reviewId)).thenReturn(Optional.of(review));
+        when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.of(review));
         when(reviews.save(review)).thenReturn(review);
         ReviewDto result = service.update(reviewId, input(), userId);
         assertAll(
@@ -73,7 +73,7 @@ class ReviewServiceTest {
     void canClearEveryBooleanAndOpinionOnUpdate() {
         review.setHasPaper(true).setAccessible(true).setHasMirror(true).setHasDryer(true)
                 .setHasShowers(true).setHasDiaperTable(true).setHasBenches(true).setOpinionText("Old opinion");
-        when(reviews.findById(reviewId)).thenReturn(Optional.of(review));
+        when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.of(review));
         when(reviews.save(review)).thenReturn(review);
         ReviewDto cleared = new ReviewDto(null, null, null, null, 2, "", false, false,
                 2, 3, false, false, false, false, false, null);
@@ -87,7 +87,7 @@ class ReviewServiceTest {
 
     @Test
     void rejectsAnotherUsersReviewBeforeChangingAnything() {
-        when(reviews.findById(reviewId)).thenReturn(Optional.of(review));
+        when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.of(review));
         assertThrows(AccessDeniedException.class, () -> service.update(reviewId, input(), UUID.randomUUID()));
         assertEquals(1, review.getStars());
         verify(reviews, never()).save(any());
@@ -96,7 +96,7 @@ class ReviewServiceTest {
 
     @Test
     void rejectsMissingReview() {
-        when(reviews.findById(reviewId)).thenReturn(Optional.empty());
+        when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.empty());
         assertThrows(ReviewNotFoundException.class, () -> service.update(reviewId, input(), userId));
         verify(reviews, never()).save(any());
         verifyNoInteractions(toilets, users, gamification);
@@ -104,7 +104,7 @@ class ReviewServiceTest {
 
     @Test
     void editingNeverAwardsPointsOrAchievements() {
-        when(reviews.findById(reviewId)).thenReturn(Optional.of(review));
+        when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.of(review));
         when(reviews.save(review)).thenReturn(review);
         service.update(reviewId, input(), userId);
         service.update(reviewId, input(), userId);
@@ -114,10 +114,15 @@ class ReviewServiceTest {
     @Test
     void creationAwardsPointsOnlyOnceAndRejectsSecondCreation() {
         when(reviews.existsByUserUuidAndToiletId(userId, toiletId)).thenReturn(false, true);
-        when(toilets.getEntity(toiletId)).thenReturn(review.getToilet());
-        when(users.findById(userId)).thenReturn(Optional.of(review.getUser()));
+        when(toilets.lockEntity(toiletId)).thenReturn(review.getToilet());
+        when(users.findByUuidForUpdate(userId)).thenReturn(Optional.of(review.getUser()));
         when(reviews.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
         service.create(toiletId, input(), userId);
+        var locks = inOrder(users, reviews, toilets);
+        locks.verify(users).findByUuidForUpdate(userId);
+        locks.verify(reviews).existsByUserUuidAndToiletId(userId, toiletId);
+        locks.verify(toilets).lockEntity(toiletId);
+        locks.verify(reviews).save(any());
         assertThrows(DuplicateReviewException.class, () -> service.create(toiletId, input(), userId));
         verify(reviews, times(1)).save(any());
         verify(toilets, times(1)).recalculateStats(toiletId);

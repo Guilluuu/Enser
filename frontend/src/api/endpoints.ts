@@ -1,4 +1,4 @@
-import { api } from './axios';
+import { api, refreshSession } from './axios';
 import {
   Toilet,
   Review,
@@ -20,10 +20,7 @@ export const authApi = {
     const res = await api.post('/auth/register', data);
     return res.data;
   },
-  refresh: async () => {
-    const res = await api.post('/auth/refresh');
-    return res;
-  },
+  refresh: refreshSession,
   logout: async () => {
     const res = await api.post('/auth/logout');
     return res.data;

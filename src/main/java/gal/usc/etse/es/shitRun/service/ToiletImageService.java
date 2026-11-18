@@ -16,11 +16,17 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.net.MalformedURLException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.slf4j.LoggerFactory;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -39,55 +45,85 @@ public class ToiletImageService {
     @Value("${app.images.base-url:/images}")
     private String baseUrl;
 
-    @Transactional
+    @Transactional(rollbackFor = IOException.class)
     public ToiletImageDto upload(UUID toiletId, UUID userId, MultipartFile file) throws IOException {
+        String extension = imageExtension(file);
+        User user = userRepository.findByUuidForUpdate(userId)
+                .orElseThrow(() -> new UsernameNotFoundException(userId.toString()));
         Toilet toilet = toiletService.getEntity(toiletId);
-        User user = userRepository.findById(userId).orElseThrow(() -> new UsernameNotFoundException(userId.toString()));
-
-        Path uploadPath = Paths.get(uploadDir);
-        if (!Files.exists(uploadPath)) {
-            Files.createDirectories(uploadPath);
-        }
-
-        String originalFilename = file.getOriginalFilename();
-        String extension = "";
-        if (originalFilename != null && originalFilename.contains(".")) {
-            extension = originalFilename.substring(originalFilename.lastIndexOf("."));
-        } else {
-            extension = ".jpg";
-        }
-
+        Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Files.createDirectories(root);
         String filename = UUID.randomUUID() + extension;
-        Path targetPath = uploadPath.resolve(filename);
-        Files.copy(file.getInputStream(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+        Path target = root.resolve(filename);
+        // A UUID filename and no overwrite option protect existing uploads.
+        try (InputStream input = file.getInputStream()) {
+            Files.copy(input, target);
+        } catch (java.nio.file.FileAlreadyExistsException collision) {
+            throw collision;
+        } catch (IOException failure) {
+            removeFailedUpload(target);
+            throw failure;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) removeFailedUpload(target);
+                }
+            });
+        }
+        try {
+            ToiletImage image = new ToiletImage().setToilet(toilet).setUser(user)
+                    .setImageUrl(baseUrl + "/" + filename).setCreatedAt(LocalDateTime.now());
+            ToiletImage saved = imageRepository.save(image);
+            gamificationService.awardPoints(userId, "IMAGE");
+            gamificationService.checkAchievements(userId);
+            return ToiletImageDto.from(saved);
+        } catch (RuntimeException failure) {
+            removeFailedUpload(target);
+            throw failure;
+        }
+    }
 
-        String imageUrl = baseUrl + "/" + filename;
+    private String imageExtension(MultipartFile file) throws IOException {
+        if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image must contain 1 byte to 10 MB");
+        }
+        byte[] head;
+        try (InputStream input = file.getInputStream()) { head = input.readNBytes(12); }
+        if (head.length >= 3 && head[0] == (byte) 0xff && head[1] == (byte) 0xd8 && head[2] == (byte) 0xff) return ".jpg";
+        if (head.length >= 8 && Arrays.equals(Arrays.copyOf(head, 8), new byte[]{(byte)137,80,78,71,13,10,26,10})) return ".png";
+        String signature = new String(head, StandardCharsets.ISO_8859_1);
+        if (signature.startsWith("GIF87a") || signature.startsWith("GIF89a")) return ".gif";
+        if (signature.startsWith("RIFF") && signature.endsWith("WEBP")) return ".webp";
+        if (signature.startsWith("BM")) return ".bmp";
+        if (signature.length() == 12 && signature.substring(4).equals("ftypavif")) return ".avif";
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported or invalid raster image");
+    }
 
-        ToiletImage image = new ToiletImage()
-                .setToilet(toilet)
-                .setUser(user)
-                .setImageUrl(imageUrl)
-                .setCreatedAt(LocalDateTime.now());
-
-        ToiletImage saved = imageRepository.save(image);
-
-        // Otorgar puntos y verificar logros
-        gamificationService.awardPoints(userId, "IMAGE");
-        gamificationService.checkAchievements(userId);
-
-        return ToiletImageDto.from(saved);
+    private void removeFailedUpload(Path path) {
+        try { Files.deleteIfExists(path); }
+        catch (IOException failure) {
+            LoggerFactory.getLogger(ToiletImageService.class).warn("Cannot remove a failed upload", failure);
+        }
     }
 
     public List<ToiletImageDto> getByToilet(UUID toiletId) {
         return imageRepository.findByToiletId(toiletId).stream().map(ToiletImageDto::from).toList();
     }
 
-    public Resource loadImageAsResource(String filename) throws MalformedURLException {
-        Path filePath = Paths.get(uploadDir).resolve(filename).normalize();
-        Resource resource = new UrlResource(filePath.toUri());
-        if (resource.exists() && resource.isReadable()) {
-            return resource;
+    public Resource loadImageAsResource(String filename) throws IOException {
+        Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Path file = root.resolve(filename).normalize();
+        if (!file.startsWith(root) || !file.getParent().equals(root)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image path");
         }
-        return null;
+        if (!filename.toLowerCase(java.util.Locale.ROOT).matches(".+\\.(jpg|jpeg|png|gif|webp|bmp|avif)")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported image type");
+        }
+        if (!Files.isRegularFile(file) || !Files.isReadable(file)) return null;
+        if (!file.toRealPath().startsWith(root.toRealPath())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image path");
+        }
+        return new UrlResource(file.toUri());
     }
 }

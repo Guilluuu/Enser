@@ -13,10 +13,10 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.UUID;
 
 @Service
 @NullMarked
@@ -43,27 +43,23 @@ public class UserService implements UserDetailsService {
         return User.from(loadUserByUsername(username));
     }
 
-    public User get(UUID uuid) {
-        return User.from(userRepository.findById(uuid).orElseThrow(() -> new UsernameNotFoundException(uuid.toString())));
-    }
-
-    public gal.usc.etse.es.shitRun.model.entity.User getEntity(UUID uuid) {
-        return userRepository.findById(uuid).orElseThrow(() -> new UsernameNotFoundException(uuid.toString()));
-    }
-
+    @Transactional(rollbackFor = DuplicateUserException.class)
     public User create(User user) throws DuplicateUserException {
         var dbUser = userRepository.findByUsername(user.username());
         if (dbUser.isPresent()) {
-            throw new DuplicateUserException(dbUser.get());
+            throw new DuplicateUserException(user.username());
         }
 
         if (user.email() != null && userRepository.findByEmail(user.email()).isPresent()) {
-            throw new DuplicateUserException(gal.usc.etse.es.shitRun.model.entity.User.from(user));
+            throw new DuplicateUserException(user.username());
         }
 
         Role userRole = roleRepository.findByRolename("USER");
 
-        gal.usc.etse.es.shitRun.model.entity.User entity = gal.usc.etse.es.shitRun.model.entity.User.from(user, passwordEncoder)
+        gal.usc.etse.es.shitRun.model.entity.User entity = new gal.usc.etse.es.shitRun.model.entity.User()
+                .setUsername(user.username())
+                .setPassword(passwordEncoder.encode(user.password()))
+                .setEmail(user.email())
                 .setCreatedAt(LocalDate.now())
                 .setPoints(0)
                 .setLevel(0)

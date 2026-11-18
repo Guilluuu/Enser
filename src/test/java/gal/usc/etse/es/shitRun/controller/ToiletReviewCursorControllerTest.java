@@ -129,7 +129,7 @@ class ToiletReviewCursorControllerTest {
     static class Config {
         @Bean ReviewRepository reviews() { return mock(ReviewRepository.class); }
         @Bean ReviewService service(ReviewRepository reviews) {
-            return new ReviewService(reviews, mock(ToiletService.class), mock(UserRepository.class), mock(GamificationService.class));
+            return new ReviewService(reviews, mock(ToiletService.class), mock(UserRepository.class), mock(GamificationService.class), mock(ReviewPatch.class));
         }
         @Bean ToiletController controller(ReviewService service) {
             return new ToiletController(mock(ToiletService.class), service, mock(ToiletImageService.class), mock(UserService.class));

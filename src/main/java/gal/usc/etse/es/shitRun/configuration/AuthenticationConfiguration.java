@@ -1,6 +1,5 @@
 package gal.usc.etse.es.shitRun.configuration;
 
-import lombok.SneakyThrows;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -10,20 +9,22 @@ import org.springframework.security.authentication.dao.DaoAuthenticationProvider
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.util.ResourceUtils;
+import org.springframework.core.io.Resource;
 
-import java.io.FileInputStream;
+import java.io.InputStream;
+import java.security.GeneralSecurityException;
+import java.io.IOException;
 import java.security.KeyPair;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 
 @Configuration
 public class AuthenticationConfiguration {
-    @Value("${keystore.location:classpath:keys.p12}")
-    private String ksLocation;
-    @Value("${keystore.password:123456789}")
+    @Value("${keystore.location}")
+    private Resource ksLocation;
+    @Value("${keystore.password}")
     private String ksPassword;
-    @Value("${keystore.private.password:123456789}")
+    @Value("${keystore.private.password}")
     private String keyPassword;
     @Value("${keystore.private.name:jwt}")
     private String keyName;
@@ -42,10 +43,11 @@ public class AuthenticationConfiguration {
     }
 
     @Bean
-    @SneakyThrows
-    public KeyPair jwtSignatureKeys() {
+    public KeyPair jwtSignatureKeys() throws GeneralSecurityException, IOException {
         KeyStore ks = KeyStore.getInstance("PKCS12");
-        ks.load(new FileInputStream(ResourceUtils.getFile(ksLocation)), ksPassword.toCharArray());
+        try (InputStream input = ksLocation.getInputStream()) {
+            ks.load(input, ksPassword.toCharArray());
+        }
 
         return new KeyPair(ks.getCertificate(keyName).getPublicKey(), (PrivateKey) ks.getKey(keyName, keyPassword.toCharArray()));
     }

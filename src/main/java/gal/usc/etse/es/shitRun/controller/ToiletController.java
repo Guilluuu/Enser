@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonView;
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
 import gal.usc.etse.es.shitRun.model.dto.ReviewCursorPage;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import org.jspecify.annotations.Nullable;
 import gal.usc.etse.es.shitRun.model.dto.ToiletDto;
@@ -19,8 +20,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,6 +30,7 @@ import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBui
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import java.util.Set;
 
 @NullMarked
 @RestController
@@ -58,11 +58,7 @@ public class ToiletController {
                 toiletService.getAll(
                         city,
                         tier,
-                        PageRequest.of(
-                                page,
-                                pagesize,
-                                Sort.by(sort.stream().map(key -> key.startsWith("-") ? Sort.Order.desc(key.substring(1)) : Sort.Order.asc(key)).toList())
-                        )
+                        PageRequests.of(page, pagesize, sort, Set.of("id", "latitude", "longitude", "city", "tier", "averageStars", "creator", "hasGoldenCrown", "createdAt"))
                 )
         );
     }
@@ -90,7 +86,7 @@ public class ToiletController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('toilet:create')")
     @Operation(summary = "Create toilet", description = "Register a new public toilet")
-    public ResponseEntity<ToiletDto> create(@RequestBody ToiletDto dto, Authentication authentication) {
+    public ResponseEntity<ToiletDto> create(@RequestBody @Valid ToiletDto dto, Authentication authentication) {
         User user = userService.loadUserByUsername(authentication.getName());
         ToiletDto created = toiletService.create(dto, user.getUuid());
 
@@ -125,7 +121,7 @@ public class ToiletController {
             @RequestParam(value = "size", required = false, defaultValue = "10") int pagesize
     ) {
         return ResponseEntity.ok(
-                reviewService.getByToilet(id, PageRequest.of(page, pagesize, Sort.by(Sort.Order.desc("createdAt"))))
+                reviewService.getByToilet(id, PageRequests.of(page, pagesize, List.of("-createdAt"), Set.of("createdAt")))
         );
     }
 

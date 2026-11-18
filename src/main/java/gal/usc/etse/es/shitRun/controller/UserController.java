@@ -10,8 +10,6 @@ import gal.usc.etse.es.shitRun.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -20,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.Set;
 
 @NullMarked
 @RestController
@@ -47,11 +46,7 @@ public class UserController {
     ) {
         return ResponseEntity.ok(
                 users.get(
-                        PageRequest.of(
-                                page,
-                                pagesize,
-                                Sort.by(sort.stream().map(key -> key.startsWith("-") ? Sort.Order.desc(key.substring(1)) : Sort.Order.asc(key)).toList())
-                        )
+                        PageRequests.of(page, pagesize, sort, Set.of("uuid", "username", "email", "points", "level", "createdAt"))
                 )
         );
     }

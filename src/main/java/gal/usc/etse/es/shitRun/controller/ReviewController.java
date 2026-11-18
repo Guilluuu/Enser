@@ -15,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
+import tools.jackson.databind.JsonNode;
 
 import java.util.UUID;
 
@@ -52,6 +53,18 @@ public class ReviewController {
     ) {
         User user = userService.loadUserByUsername(authentication.getName());
         return ResponseEntity.ok(reviewService.update(id, reviewDto, user.getUuid()));
+    }
+
+    @PatchMapping(path = {"reviews/{id}", "api/reviews/{id}"}, consumes = "application/json-patch+json", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('review:update')")
+    @Operation(summary = "Partially update your review", description = "Apply JSON-Patch to editable fields; only the author can edit. Scores and flags are required; opinionText may be removed.")
+    public ResponseEntity<ReviewDto> patch(
+            @PathVariable UUID id,
+            @RequestBody JsonNode operations,
+            Authentication authentication
+    ) {
+        User user = userService.loadUserByUsername(authentication.getName());
+        return ResponseEntity.ok(reviewService.patch(id, operations, user.getUuid()));
     }
 
     @GetMapping(path = "reviews/{id}", produces = MediaType.APPLICATION_JSON_VALUE)

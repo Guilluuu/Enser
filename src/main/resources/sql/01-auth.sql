@@ -1,5 +1,3 @@
-TRUNCATE permissions, roles, role_hierarchy, role_permissions CASCADE;
-
 INSERT INTO permissions(id, resource, action)
 VALUES ('toilet:read', 'toilet', 'read'),
        ('toilet:create', 'toilet', 'create'),
@@ -15,14 +13,17 @@ VALUES ('toilet:read', 'toilet', 'read'),
        ('users:create', 'users', 'create'),
        ('users:update', 'users', 'update'),
        ('users:delete', 'users', 'delete'),
-       ('achievement:read', 'achievement', 'read');
+       ('achievement:read', 'achievement', 'read')
+ON CONFLICT DO NOTHING;
 
 INSERT INTO roles(rolename)
 VALUES ('ADMIN'),
-       ('USER');
+       ('USER')
+ON CONFLICT DO NOTHING;
 
 INSERT INTO role_hierarchy(role, includes)
-VALUES ('ADMIN', 'USER');
+VALUES ('ADMIN', 'USER')
+ON CONFLICT DO NOTHING;
 
 INSERT INTO role_permissions(role, permission)
 VALUES ('USER', 'toilet:read'),
@@ -39,4 +40,5 @@ VALUES ('USER', 'toilet:read'),
        ('ADMIN', 'toilet_image:delete'),
        ('ADMIN', 'users:create'),
        ('ADMIN', 'users:update'),
-       ('ADMIN', 'users:delete');
+       ('ADMIN', 'users:delete')
+ON CONFLICT DO NOTHING;

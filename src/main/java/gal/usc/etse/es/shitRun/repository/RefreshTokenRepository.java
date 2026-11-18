@@ -6,13 +6,18 @@ import org.springframework.data.repository.CrudRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
-import java.util.Optional;
 
 @SuppressWarnings("UnusedReturnValue")
 @NullMarked
 @Repository
 public interface RefreshTokenRepository extends CrudRepository<RefreshToken, String> {
-    Collection<RefreshToken> deleteAllByUser(String user);
+    Collection<RefreshToken> findByUser(String user);
 
-    Optional<RefreshToken> findByToken(String token);
+    // Redis derived queries select records; deletion must use CrudRepository's delete operation.
+    default Collection<RefreshToken> deleteAllByUser(String user) {
+        Collection<RefreshToken> tokens = findByUser(user);
+        deleteAll(tokens);
+        return tokens;
+    }
+
 }

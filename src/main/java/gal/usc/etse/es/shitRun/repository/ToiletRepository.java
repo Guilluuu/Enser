@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -18,6 +20,10 @@ import java.util.UUID;
 @NullMarked
 @Repository
 public interface ToiletRepository extends JpaRepository<Toilet, UUID> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM Toilet e WHERE e.id = :id")
+    Optional<Toilet> findByIdForUpdate(@Param("id") UUID id);
+
     Page<Toilet> findByCityIgnoreCase(String city, Pageable pageable);
 
     Page<Toilet> findByTierIgnoreCase(String tier, Pageable pageable);
@@ -38,7 +44,7 @@ public interface ToiletRepository extends JpaRepository<Toilet, UUID> {
     @Query("SELECT DISTINCT t.city FROM Toilet t WHERE t.city IS NOT NULL")
     List<String> findDistinctCities();
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE Toilet t SET t.hasGoldenCrown = false WHERE LOWER(t.city) = LOWER(:city)")
     void removeAllGoldenCrownsByCity(@Param("city") String city);
 }

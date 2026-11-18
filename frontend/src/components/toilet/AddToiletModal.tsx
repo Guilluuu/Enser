@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, MapPin, Plus } from 'lucide-react';
+import { isAxiosError } from 'axios';
 import { toiletsApi } from '../../api/endpoints';
 import { Toilet } from '../../types';
 
@@ -35,11 +36,11 @@ export const AddToiletModal: React.FC<AddToiletModalProps> = ({
       });
       onSuccess(res);
       onClose();
-    } catch (err: any) {
-      console.error(err);
-      const serverMsg = err.response?.data?.message || err.response?.data?.error;
-      setError(serverMsg || (err.response?.status === 401 || err.response?.status === 403 
-        ? 'No tienes permiso o ha caducado la sesión. Inicia sesión nuevamente.' 
+    } catch (err: unknown) {
+      const response = isAxiosError(err) ? err.response : undefined;
+      const serverMsg = response?.data?.detail;
+      setError(serverMsg || (response?.status === 401 || response?.status === 403
+        ? 'No tienes permiso o ha caducado la sesión. Inicia sesión nuevamente.'
         : 'Error al registrar el baño en esta ubicación.'));
     } finally {
       setLoading(false);

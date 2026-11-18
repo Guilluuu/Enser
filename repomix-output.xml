@@ -145,6 +145,7 @@ src/
                 model/
                   dto/
                     AchievementDto.java
+                    ReviewCursorPage.java
                     ReviewDto.java
                     ToiletDto.java
                     ToiletImageDto.java
@@ -174,6 +175,7 @@ src/
                   AchievementService.java
                   AuthenticationService.java
                   GamificationService.java
+                  ReviewCursor.java
                   ReviewService.java
                   ToiletImageService.java
                   ToiletService.java
@@ -207,7 +209,12 @@ src/
               shitRun/
                 controller/
                   ReviewControllerTest.java
+                  ToiletReviewCursorControllerTest.java
+                repository/
+                  ReviewCursorPaginationTest.java
                 service/
+                  AchievementServiceCacheTest.java
+                  ReviewCursorTest.java
                   ReviewServiceTest.java
     queries.http
 uploads/
@@ -221,7 +228,6 @@ gradlew
 gradlew.bat
 README.md
 settings.gradle
-VALIDATION_REVIEWS.md
 </directory_structure>
 
 <files>
@@ -366,6 +372,131 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+</file>
+
+<file path="frontend/src/api/endpoints.ts">
+import { api } from './axios';
+import {
+  Toilet,
+  Review,
+  ToiletImage,
+  Achievement,
+  User,
+  PageResponse,
+  CursorPageResponse,
+  CreateToiletRequest,
+  CreateReviewRequest,
+} from '../types';
+
+export const authApi = {
+  login: async (credentials: { username?: string; email?: string; password: string }) => {
+    const res = await api.post('/auth/login', credentials);
+    return res;
+  },
+  register: async (data: { username: string; email: string; password: string }) => {
+    const res = await api.post('/auth/register', data);
+    return res.data;
+  },
+  refresh: async () => {
+    const res = await api.post('/auth/refresh');
+    return res;
+  },
+  logout: async () => {
+    const res = await api.post('/auth/logout');
+    return res.data;
+  },
+  getMe: async (): Promise<User> => {
+    const res = await api.get('/users/me');
+    return res.data;
+  },
+};
+
+export const toiletsApi = {
+  getMapToilets: async (bounds: {
+    minLat: number;
+    maxLat: number;
+    minLng: number;
+    maxLng: number;
+  }): Promise<Toilet[]> => {
+    const res = await api.get('/toilets/map', { params: bounds });
+    return res.data;
+  },
+  getToilet: async (id: string): Promise<Toilet> => {
+    const res = await api.get(`/toilets/${id}`);
+    return res.data;
+  },
+  createToilet: async (data: CreateToiletRequest): Promise<Toilet> => {
+    const res = await api.post('/toilets', {
+      latitude: data.latitude,
+      longitude: data.longitude,
+      city: data.city,
+      id: null,
+      tier: null,
+      averageStars: null,
+      creatorId: null,
+      hasGoldenCrown: false,
+      createdAt: null,
+    });
+    return res.data;
+  },
+  getToiletOfMonth: async (city?: string): Promise<Toilet | null> => {
+    try {
+      const res = await api.get('/toilets/month', { params: city ? { city } : {} });
+      return res.data;
+    } catch {
+      return null;
+    }
+  },
+};
+
+export const reviewsApi = {
+  getReviewsByCursor: async (toiletId: string, cursor: string | null, signal?: AbortSignal): Promise<CursorPageResponse<Review>> => {
+    const res = await api.get(`/toilets/${toiletId}/reviews/cursor`, { params: { cursor, size: 10 }, signal });
+    return res.data;
+  },
+  getReviews: async (toiletId: string, page = 0, size = 10): Promise<PageResponse<Review>> => {
+    const res = await api.get(`/toilets/${toiletId}/reviews`, { params: { page, size } });
+    return res.data;
+  },
+  createReview: async (toiletId: string, data: CreateReviewRequest): Promise<Review> => {
+    const res = await api.post(`/toilets/${toiletId}/reviews`, data);
+    return res.data;
+  },
+  updateReview: async (reviewId: string, data: CreateReviewRequest): Promise<Review> => {
+    const res = await api.put(`/reviews/${reviewId}`, data);
+    return res.data;
+  },
+  getUserReviews: async (userId: string): Promise<Review[]> => {
+    const res = await api.get(`/users/${userId}/reviews`);
+    return res.data;
+  },
+};
+
+export const imagesApi = {
+  getImages: async (toiletId: string): Promise<ToiletImage[]> => {
+    const res = await api.get(`/toilets/${toiletId}/images`);
+    return res.data;
+  },
+  uploadImage: async (toiletId: string, file: File): Promise<ToiletImage> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await api.post(`/toilets/${toiletId}/images`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data;
+  },
+};
+
+export const usersApi = {
+  getUserAchievements: async (userId: string): Promise<import('../types').UserAchievement[]> => {
+    const res = await api.get(`/users/${userId}/achievements`);
+    return res.data;
+  },
+  getAllAchievements: async (): Promise<Achievement[]> => {
+    const res = await api.get('/achievements');
+    return res.data;
+  },
+};
 </file>
 
 <file path="frontend/src/assets/react.svg">
@@ -914,6 +1045,268 @@ export const ProfileSheet: React.FC<ProfileSheetProps> = ({ isOpen, onClose }) =
 };
 </file>
 
+<file path="frontend/src/components/review/ReviewModal.tsx">
+import React, { useState } from 'react';
+import { CreateReviewRequest, Review } from '../../types';
+import { X, Star, Layers, Accessibility, Eye, Wind, Droplets, Baby, Armchair } from 'lucide-react';
+
+interface ReviewModalProps {
+  toiletId: string;
+  isOpen: boolean;
+  initialReview?: Review;
+  onClose: () => void;
+  onSubmit: (data: CreateReviewRequest) => void;
+  isSubmitting: boolean;
+}
+
+// Unmount the form on close and remount on identity/mode changes to reset every field.
+export const ReviewModal: React.FC<ReviewModalProps> = (props) => {
+  if (!props.isOpen) return null;
+  return <ReviewForm key={`${props.toiletId}:${props.initialReview?.id ?? 'new'}`} {...props} />;
+};
+
+const ReviewForm: React.FC<ReviewModalProps> = ({
+  onClose,
+  onSubmit,
+  isSubmitting,
+  initialReview,
+}) => {
+  const [stars, setStars] = useState(initialReview?.stars ?? 5);
+  const [opinionText, setOpinionText] = useState(initialReview?.opinionText ?? '');
+  const [hasPaper, setHasPaper] = useState(initialReview?.hasPaper ?? true);
+  const [isAccessible, setIsAccessible] = useState(initialReview?.isAccessible ?? false);
+  const [smellScore, setSmellScore] = useState(initialReview?.smellScore ?? 4);
+  const [cleanScore, setCleanScore] = useState(initialReview?.cleanScore ?? 4);
+  const [hasMirror, setHasMirror] = useState(initialReview?.hasMirror ?? true);
+  const [hasDryer, setHasDryer] = useState(initialReview?.hasDryer ?? false);
+  const [hasShowers, setHasShowers] = useState(initialReview?.hasShowers ?? false);
+  const [hasDiaperTable, setHasDiaperTable] = useState(initialReview?.hasDiaperTable ?? false);
+  const [hasBenches, setHasBenches] = useState(initialReview?.hasBenches ?? false);
+
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+    onSubmit({
+      stars,
+      opinionText,
+      hasPaper,
+      isAccessible,
+      smellScore,
+      cleanScore,
+      hasMirror,
+      hasDryer,
+      hasShowers,
+      hasDiaperTable,
+      hasBenches,
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-zinc-100 flex flex-col">
+        {/* Header */}
+        <div className="px-6 py-4 flex items-center justify-between border-b border-zinc-100 sticky top-0 bg-white/95 backdrop-blur-md z-10">
+          <div>
+            <h3 className="text-base font-bold text-zinc-900 tracking-tight">
+              {initialReview ? 'Editar reseña' : 'Valorar baño'}
+            </h3>
+            <p className="text-xs text-zinc-500 font-normal">Comparte tu experiencia para ayudar a otros usuarios</p>
+          </div>
+          <button
+            onClick={onClose}
+            disabled={isSubmitting}
+            className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-500 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Form Body */}
+        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+          {/* Star selector */}
+          <div className="flex flex-col items-center justify-center py-2 space-y-1.5">
+            <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
+              Puntuación general
+            </span>
+            <div className="flex items-center gap-1.5">
+              {[1, 2, 3, 4, 5].map((s) => (
+                <button
+                  type="button"
+                  key={s}
+                  onClick={() => setStars(s)}
+                  className="p-1 hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+                >
+                  <Star
+                    className={`w-7 h-7 transition-colors ${
+                      s <= stars
+                        ? 'fill-amber-400 text-amber-400'
+                        : 'text-zinc-200 fill-zinc-200'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Comment */}
+          <div>
+            <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+              Comentario u observaciones (opcional)
+            </label>
+            <textarea
+              rows={3}
+              value={opinionText}
+              onChange={(e) => setOpinionText(e.target.value)}
+              placeholder="Estado general, accesos, mantenimiento..."
+              className="w-full text-xs rounded-xl border border-zinc-200 p-3 text-zinc-800 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-900 focus:border-zinc-900 transition-all resize-none"
+            />
+          </div>
+
+          {/* Segmented Score Pills: Clean & Smell */}
+          <div className="space-y-3 bg-zinc-50/70 p-3.5 rounded-2xl border border-zinc-100">
+            <div>
+              <div className="flex justify-between items-center mb-1.5 text-xs">
+                <span className="font-medium text-zinc-700">Nivel de limpieza</span>
+                <span className="text-zinc-500 font-semibold">{cleanScore}/5</span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5 bg-zinc-200/50 p-1 rounded-xl">
+                {[1, 2, 3, 4, 5].map((val) => (
+                  <button
+                    type="button"
+                    key={val}
+                    onClick={() => setCleanScore(val)}
+                    className={`py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                      cleanScore === val
+                        ? 'bg-zinc-900 text-white shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900'
+                    }`}
+                  >
+                    {val}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between items-center mb-1.5 text-xs">
+                <span className="font-medium text-zinc-700">Olor percibido</span>
+                <span className="text-zinc-500 font-semibold">{smellScore}/5</span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5 bg-zinc-200/50 p-1 rounded-xl">
+                {[1, 2, 3, 4, 5].map((val) => (
+                  <button
+                    type="button"
+                    key={val}
+                    onClick={() => setSmellScore(val)}
+                    className={`py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                      smellScore === val
+                        ? 'bg-zinc-900 text-white shadow-xs'
+                        : 'text-zinc-600 hover:text-zinc-900'
+                    }`}
+                  >
+                    {val}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Toggle buttons for features */}
+          <div>
+            <span className="block text-xs font-medium text-zinc-700 mb-2">
+              Servicios observados
+            </span>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <ToggleChip
+                label="Papel higiénico"
+                checked={hasPaper}
+                onChange={() => setHasPaper(!hasPaper)}
+                icon={<Layers className="w-3.5 h-3.5" />}
+              />
+              <ToggleChip
+                label="Accesible"
+                checked={isAccessible}
+                onChange={() => setIsAccessible(!isAccessible)}
+                icon={<Accessibility className="w-3.5 h-3.5" />}
+              />
+              <ToggleChip
+                label="Espejo"
+                checked={hasMirror}
+                onChange={() => setHasMirror(!hasMirror)}
+                icon={<Eye className="w-3.5 h-3.5" />}
+              />
+              <ToggleChip
+                label="Secador"
+                checked={hasDryer}
+                onChange={() => setHasDryer(!hasDryer)}
+                icon={<Wind className="w-3.5 h-3.5" />}
+              />
+              <ToggleChip
+                label="Cambiador"
+                checked={hasDiaperTable}
+                onChange={() => setHasDiaperTable(!hasDiaperTable)}
+                icon={<Baby className="w-3.5 h-3.5" />}
+              />
+              <ToggleChip
+                label="Bancos"
+                checked={hasBenches}
+                onChange={() => setHasBenches(!hasBenches)}
+                icon={<Armchair className="w-3.5 h-3.5" />}
+              />
+              <ToggleChip
+                label="Duchas"
+                checked={hasShowers}
+                onChange={() => setHasShowers(!hasShowers)}
+                icon={<Droplets className="w-3.5 h-3.5" />}
+              />
+            </div>
+          </div>
+
+          {/* Submit action */}
+          <div className="pt-2">
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full bg-zinc-900 hover:bg-black active:scale-[0.98] text-white py-3 rounded-2xl font-medium text-xs shadow-md transition-all cursor-pointer disabled:opacity-50"
+            >
+              {isSubmitting ? (initialReview ? 'Guardando...' : 'Publicando...') : (initialReview ? 'Guardar cambios' : 'Publicar valoración')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+function ToggleChip({
+  label,
+  checked,
+  onChange,
+  icon,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: () => void;
+  icon: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onChange}
+      className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-medium transition-all text-left cursor-pointer ${
+        checked
+          ? 'bg-zinc-900 text-white border-zinc-900 shadow-xs'
+          : 'bg-zinc-50 border-zinc-200/80 text-zinc-600 hover:border-zinc-300'
+      }`}
+    >
+      <span className={checked ? 'text-zinc-300' : 'text-zinc-400'}>{icon}</span>
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+</file>
+
 <file path="frontend/src/components/toilet/AddToiletModal.tsx">
 import React, { useState } from 'react';
 import { X, MapPin, Plus } from 'lucide-react';
@@ -1030,6 +1423,437 @@ export const AddToiletModal: React.FC<AddToiletModalProps> = ({
 };
 </file>
 
+<file path="frontend/src/components/toilet/ToiletSheet.tsx">
+import React, { useState } from 'react';
+import {
+  Toilet,
+  Review,
+  ToiletImage,
+} from '../../types';
+import {
+  X,
+  Star,
+  MessageSquarePlus,
+  Check,
+  MapPin,
+  Calendar,
+  Layers,
+  Droplets,
+  Wind,
+  Accessibility,
+  Eye,
+  Baby,
+  Smile,
+  Crown,
+  Plus,
+} from 'lucide-react';
+import { getTierBadgeClasses } from '../../lib/utils';
+
+interface ToiletSheetProps {
+  toilet: Toilet | null;
+  reviews: Review[];
+  currentUserId?: string;
+  currentUserReview?: Review;
+  isOpeningReview: boolean;
+  onEditReview: (review: Review) => void;
+  images: ToiletImage[];
+  isLoadingReviews: boolean;
+  isReviewsError: boolean;
+  isFetchNextPageError: boolean;
+  isFetchingReviews: boolean;
+  hasMoreReviews: boolean;
+  isLoadingMoreReviews: boolean;
+  onLoadMoreReviews: () => void;
+  onRetryReviews: () => void;
+  isLoadingImages: boolean;
+  onClose: () => void;
+  onOpenReviewModal: () => void;
+  onUploadImage: (file: File) => void;
+  isUploadingImage: boolean;
+}
+
+export const ToiletSheet: React.FC<ToiletSheetProps> = ({
+  toilet,
+  reviews,
+  currentUserId,
+  currentUserReview,
+  isOpeningReview,
+  onEditReview,
+  images,
+  isLoadingReviews,
+  isReviewsError,
+  isFetchNextPageError,
+  isFetchingReviews,
+  hasMoreReviews,
+  isLoadingMoreReviews,
+  onLoadMoreReviews,
+  onRetryReviews,
+  isLoadingImages,
+  onClose,
+  onOpenReviewModal,
+  onUploadImage,
+  isUploadingImage,
+}) => {
+  const [activeTab, setActiveTab] = useState<'info' | 'reviews' | 'photos'>('info');
+
+  if (!toilet) return null;
+
+  const latestReview = reviews[0];
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      onUploadImage(e.target.files[0]);
+    }
+  };
+
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col justify-end max-w-2xl mx-auto pointer-events-none transition-all duration-300">
+      <div className="bg-white/95 backdrop-blur-2xl rounded-t-3xl shadow-[0_-12px_48px_rgba(0,0,0,0.12)] border-t border-black/5 pointer-events-auto max-h-[85vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-300">
+        {/* Grab Handle */}
+        <div className="w-full flex justify-center pt-3 pb-1 cursor-grab">
+          <div className="w-9 h-1 bg-zinc-300 rounded-full" />
+        </div>
+
+        {/* Header */}
+        <div className="px-6 py-3.5 flex items-start justify-between border-b border-zinc-100">
+          <div>
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className={`text-[11px] px-2.5 py-0.5 rounded-full border ${getTierBadgeClasses(toilet.tier)}`}>
+                {toilet.tier}
+              </span>
+              {toilet.hasGoldenCrown && (
+                <span className="flex items-center gap-1 text-[11px] bg-amber-50 text-amber-800 font-medium px-2.5 py-0.5 rounded-full border border-amber-200">
+                  <Crown className="w-3 h-3 fill-amber-500 text-amber-500" />
+                  Baño del Mes
+                </span>
+              )}
+            </div>
+            <h2 className="text-xl font-bold tracking-tight text-zinc-900">
+              Baño Público en {toilet.city}
+            </h2>
+            <p className="text-xs text-zinc-500 flex items-center gap-1 mt-0.5 font-normal">
+              <MapPin className="w-3.5 h-3.5 text-zinc-400" />
+              {toilet.latitude.toFixed(4)}, {toilet.longitude.toFixed(4)}
+            </p>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-500 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Rating Score Banner */}
+        <div className="px-6 py-3 bg-zinc-50/70 flex items-center justify-between border-b border-zinc-100">
+          <div className="flex items-center gap-3">
+            <div className="flex items-baseline gap-1">
+              <span className="text-2xl font-bold text-zinc-900 tracking-tight">
+                {toilet.averageStars > 0 ? toilet.averageStars.toFixed(1) : '—'}
+              </span>
+              <span className="text-xs text-zinc-400 font-normal">/ 5.0</span>
+            </div>
+            <div className="flex items-center gap-0.5">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <Star
+                  key={i}
+                  className={`w-3.5 h-3.5 ${
+                    i <= Math.round(toilet.averageStars)
+                      ? 'fill-amber-400 text-amber-400'
+                      : 'text-zinc-200 fill-zinc-200'
+                  }`}
+                />
+              ))}
+            </div>
+            <span className="text-xs text-zinc-500 font-normal">
+              ({reviews.length}{hasMoreReviews ? '+' : ''} {reviews.length === 1 ? 'opinión' : 'opiniones'})
+            </span>
+          </div>
+
+          <button
+            onClick={onOpenReviewModal}
+            disabled={isOpeningReview}
+            className="flex items-center gap-1.5 bg-zinc-900 hover:bg-black active:scale-95 text-white text-xs font-medium px-3.5 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            {isOpeningReview ? 'Cargando...' : currentUserReview ? 'Editar mi reseña' : 'Valorar'}
+          </button>
+        </div>
+
+        {/* Segmented Control (iOS style tabs) */}
+        <div className="px-6 pt-3 pb-2 bg-white">
+          <div className="bg-zinc-100/80 p-1 rounded-xl flex items-center gap-1 text-xs font-medium">
+            <button
+              onClick={() => setActiveTab('info')}
+              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activeTab === 'info'
+                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-800'
+              }`}
+            >
+              Servicios
+            </button>
+            <button
+              onClick={() => setActiveTab('reviews')}
+              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activeTab === 'reviews'
+                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-800'
+              }`}
+            >
+              Opiniones ({reviews.length}{hasMoreReviews ? '+' : ''})
+            </button>
+            <button
+              onClick={() => setActiveTab('photos')}
+              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activeTab === 'photos'
+                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-800'
+              }`}
+            >
+              Fotos ({images.length})
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content Body */}
+        <div className="p-6 overflow-y-auto space-y-5">
+          {/* TAB: INFO / FEATURES */}
+          {activeTab === 'info' && (
+            <div className="space-y-5">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">
+                  Equipamiento disponible
+                </h3>
+
+                {latestReview ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <FeatureBadge
+                      label="Papel higiénico"
+                      active={latestReview.hasPaper}
+                      icon={<Layers className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Accesible"
+                      active={latestReview.isAccessible}
+                      icon={<Accessibility className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Espejo"
+                      active={latestReview.hasMirror}
+                      icon={<Eye className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Secador"
+                      active={latestReview.hasDryer}
+                      icon={<Wind className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Duchas"
+                      active={latestReview.hasShowers}
+                      icon={<Droplets className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Cambiador"
+                      active={latestReview.hasDiaperTable}
+                      icon={<Baby className="w-4 h-4" />}
+                    />
+                  </div>
+                ) : (
+                  <div className="bg-zinc-50 rounded-2xl p-4 text-center text-xs text-zinc-500 border border-zinc-100">
+                    Aún no hay características reportadas. ¡Sé el primero en valorarlo!
+                  </div>
+                )}
+              </div>
+
+              {/* Cleaning and smell score cards */}
+              {latestReview && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-zinc-50 p-3.5 rounded-2xl border border-zinc-100">
+                    <div className="flex items-center justify-between text-xs mb-2">
+                      <span className="font-medium text-zinc-700 flex items-center gap-1.5">
+                        <Smile className="w-3.5 h-3.5 text-zinc-500" /> Limpieza
+                      </span>
+                      <span className="font-semibold text-zinc-900">{latestReview.cleanScore}/5</span>
+                    </div>
+                    <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-zinc-900 h-full rounded-full transition-all"
+                        style={{ width: `${(latestReview.cleanScore / 5) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="bg-zinc-50 p-3.5 rounded-2xl border border-zinc-100">
+                    <div className="flex items-center justify-between text-xs mb-2">
+                      <span className="font-medium text-zinc-700 flex items-center gap-1.5">
+                        <Wind className="w-3.5 h-3.5 text-zinc-500" /> Olor
+                      </span>
+                      <span className="font-semibold text-zinc-900">{latestReview.smellScore}/5</span>
+                    </div>
+                    <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-zinc-900 h-full rounded-full transition-all"
+                        style={{ width: `${(latestReview.smellScore / 5) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB: REVIEWS */}
+          {activeTab === 'reviews' && (
+            <div className="space-y-3">
+              {isLoadingReviews ? (
+                <div className="text-center py-8 text-zinc-400 text-xs animate-pulse">
+                  Cargando opiniones...
+                </div>
+              ) : reviews.length === 0 && !isReviewsError ? (
+                <div className="text-center py-10 bg-zinc-50 rounded-2xl border border-dashed border-zinc-200">
+                  <p className="text-zinc-500 text-xs">Este baño todavía no tiene opiniones.</p>
+                  <button
+                    onClick={onOpenReviewModal}
+                    disabled={isOpeningReview}
+                    className="mt-2 text-xs text-zinc-900 font-semibold hover:underline"
+                  >
+                    Escribe la primera opinión
+                  </button>
+                </div>
+              ) : (
+                reviews.map((r) => (
+                  <div key={r.id} className="bg-zinc-50/60 p-4 rounded-2xl space-y-2 border border-zinc-100">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-full bg-zinc-200 text-zinc-700 font-semibold text-xs flex items-center justify-center">
+                          {r.username ? r.username.charAt(0).toUpperCase() : 'U'}
+                        </div>
+                        <span className="text-xs font-semibold text-zinc-800">{r.username}</span>
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        {[1, 2, 3, 4, 5].map((i) => (
+                          <Star
+                            key={i}
+                            className={`w-3 h-3 ${
+                              i <= r.stars
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-zinc-200 fill-zinc-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    {currentUserId && r.userId === currentUserId && (
+                      <button type="button" onClick={() => onEditReview(r)} disabled={isOpeningReview}
+                        className="text-xs font-medium text-zinc-700 hover:underline disabled:opacity-50">
+                        Editar
+                      </button>
+                    )}
+                    {r.opinionText && (
+                      <p className="text-xs text-zinc-600 leading-relaxed font-normal">{r.opinionText}</p>
+                    )}
+                    <div className="text-[10px] text-zinc-400 flex items-center gap-1 pt-1">
+                      <Calendar className="w-3 h-3" />
+                      {new Date(r.createdAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                ))
+              )}
+              {isReviewsError && (
+                <div role="alert" className="text-center text-xs text-red-600 py-3">
+                  <p>{isFetchNextPageError ? 'No se han podido cargar más opiniones.' : 'No se han podido actualizar las opiniones.'}</p>
+                  {!isFetchNextPageError && (
+                    <button type="button" onClick={onRetryReviews} disabled={isFetchingReviews}
+                      className="mt-2 font-semibold hover:underline disabled:opacity-50">
+                      Reintentar
+                    </button>
+                  )}
+                </div>
+              )}
+              {hasMoreReviews && (
+                <button type="button" onClick={onLoadMoreReviews} disabled={isFetchingReviews}
+                  className="w-full rounded-xl bg-zinc-900 px-4 py-3 text-xs font-medium text-white hover:bg-black disabled:opacity-50 disabled:cursor-wait cursor-pointer">
+                  {isLoadingMoreReviews ? 'Cargando opiniones...' : 'Cargar más opiniones'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* TAB: PHOTOS */}
+          {activeTab === 'photos' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-2.5">
+                {/* Upload action box as first tile (iOS Photos style) */}
+                <label className="aspect-square rounded-2xl border border-dashed border-zinc-300 hover:border-zinc-500 hover:bg-zinc-50 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors text-zinc-500 hover:text-zinc-900">
+                  <div className="w-7 h-7 rounded-full bg-zinc-100 flex items-center justify-center">
+                    <Plus className="w-4 h-4" />
+                  </div>
+                  <span className="text-[11px] font-medium">
+                    {isUploadingImage ? 'Subiendo...' : 'Añadir foto'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileChange}
+                    disabled={isUploadingImage}
+                    className="hidden"
+                  />
+                </label>
+
+                {images.map((img) => (
+                  <div
+                    key={img.id}
+                    className="aspect-square rounded-2xl overflow-hidden bg-zinc-100 border border-zinc-200/50 shadow-xs relative group"
+                  >
+                    <img
+                      src={img.imageUrl}
+                      alt="Foto de baño"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {images.length === 0 && !isLoadingImages && (
+                <p className="text-center text-[11px] text-zinc-400 pt-2">
+                  No hay fotos todavía. Añade una para compartir el estado del baño (+5 pts).
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+function FeatureBadge({
+  label,
+  active,
+  icon,
+}: {
+  label: string;
+  active: boolean;
+  icon: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-medium transition-all ${
+        active
+          ? 'bg-zinc-50 border-zinc-200 text-zinc-900'
+          : 'bg-zinc-50/40 border-transparent text-zinc-400 opacity-60'
+      }`}
+    >
+      <div className={active ? 'text-zinc-700' : 'text-zinc-400'}>{icon}</div>
+      <span className="truncate">{label}</span>
+      {active && <Check className="w-3 h-3 text-emerald-600 ml-auto" />}
+    </div>
+  );
+}
+</file>
+
 <file path="frontend/src/lib/markers.ts">
 import L from 'leaflet';
 import { Tier } from '../types';
@@ -1102,6 +1926,393 @@ export function getTierBadgeClasses(tier: Tier): string {
       return 'bg-sky-500/10 text-sky-800 border-sky-300 font-medium';
   }
 }
+</file>
+
+<file path="frontend/src/pages/MapPage.tsx">
+import React, { useState, useRef, useEffect } from 'react';
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { MapView } from '../components/map/MapView';
+import { ToiletSheet } from '../components/toilet/ToiletSheet';
+import { ReviewModal } from '../components/review/ReviewModal';
+import { AuthSheet } from '../components/auth/AuthSheet';
+import { ProfileSheet } from '../components/profile/ProfileSheet';
+import { AddToiletModal } from '../components/toilet/AddToiletModal';
+import { toiletsApi, reviewsApi, imagesApi, authApi } from '../api/endpoints';
+import { useAuthStore } from '../store/authStore';
+import { isAxiosError } from 'axios';
+import { Toilet, Review, CreateReviewRequest } from '../types';
+import { Plus, User as UserIcon, Crown, Check } from 'lucide-react';
+
+export const MapPage: React.FC = () => {
+  const queryClient = useQueryClient();
+  const { user, isAuthenticated } = useAuthStore();
+
+  // Bounding box state for fetching toilets currently in view
+  const [bounds, setBounds] = useState<{
+    minLat: number;
+    maxLat: number;
+    minLng: number;
+    maxLng: number;
+  }>({
+    minLat: 42.85,
+    maxLat: 42.90,
+    minLng: -8.57,
+    maxLng: -8.51,
+  });
+
+  // Modal / UI states
+  const [selectedToilet, setSelectedToilet] = useState<Toilet | null>(null);
+  const [reviewEditor, setReviewEditor] = useState<{ toiletId: string; userId: string; review?: Review } | null>(null);
+  const [isOpeningReview, setIsOpeningReview] = useState(false);
+  const activeToiletId = useRef(selectedToilet?.id);
+
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isAddingToilet, setIsAddingToilet] = useState(false);
+  const [pendingCoords, setPendingCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
+  const selectToilet = (toilet: Toilet | null) => {
+    activeToiletId.current = toilet?.id;
+    setReviewEditor(null);
+    setSelectedToilet(toilet);
+  };
+
+  const showToast = (msg: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToastMessage(msg);
+    toastTimer.current = setTimeout(() => setToastMessage(null), 5000);
+  };
+
+  // 1. Fetch toilets within map bounds
+  const { data: toilets = [] } = useQuery({
+    queryKey: ['toilets', 'map', bounds],
+    queryFn: () => toiletsApi.getMapToilets(bounds),
+    staleTime: 1000 * 30, // 30 seconds
+  });
+
+  // 2. Fetch Toilet of the Month for banner / highlight
+  const { data: toiletOfTheMonth } = useQuery({
+    queryKey: ['toilets', 'month'],
+    queryFn: () => toiletsApi.getToiletOfMonth(),
+    staleTime: 1000 * 60 * 10,
+  });
+
+  // 3. Fetch reviews for selected toilet
+  const {
+    data: reviewsData, isLoading: isLoadingReviews, isError: isReviewsError,
+    isFetchNextPageError, isFetching: isFetchingReviews, isFetchingNextPage,
+    hasNextPage, fetchNextPage, refetch: refetchReviews,
+  } = useInfiniteQuery({
+    queryKey: ['toilets', selectedToilet?.id, 'reviews', 'cursor'],
+    queryFn: ({ pageParam, signal }) => reviewsApi.getReviewsByCursor(selectedToilet!.id, pageParam, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.hasMore ? lastPage.nextCursor : undefined,
+    enabled: !!selectedToilet,
+  });
+  const reviews = reviewsData?.pages.flatMap((page) => page.content) ?? [];
+
+  // 4. Fetch images for selected toilet
+  const { data: images = [], isLoading: isLoadingImages } = useQuery({
+    queryKey: ['toilets', selectedToilet?.id, 'images'],
+    queryFn: () =>
+      selectedToilet ? imagesApi.getImages(selectedToilet.id) : [],
+    enabled: !!selectedToilet,
+  });
+
+  const { data: toiletDetail } = useQuery({
+    queryKey: ['toilets', selectedToilet?.id, 'detail'],
+    queryFn: () => toiletsApi.getToilet(selectedToilet!.id),
+    enabled: !!selectedToilet && isAuthenticated,
+  });
+
+  const { data: userReviews = [] } = useQuery({
+    queryKey: ['users', user?.uuid, 'reviews'],
+    queryFn: () => reviewsApi.getUserReviews(user!.uuid),
+    enabled: isAuthenticated && !!user?.uuid,
+  });
+  const currentUserReview = isAuthenticated
+    ? userReviews.find((review) => review.toiletId === selectedToilet?.id)
+      ?? reviews.find((review) => review.userId === user?.uuid)
+    : undefined;
+
+  const fetchUserReviews = (userId: string) => queryClient.fetchQuery({
+    queryKey: ['users', userId, 'reviews'],
+    queryFn: () => reviewsApi.getUserReviews(userId),
+    staleTime: 0,
+  });
+
+  const openReview = async (knownReview?: Review) => {
+    if (!isAuthenticated || !user) { setIsAuthOpen(true); return; }
+    if (!selectedToilet || isOpeningReview) return;
+    const toiletId = selectedToilet.id;
+    const userId = user.uuid;
+    setIsOpeningReview(true);
+    try {
+      const existing = knownReview ?? (await fetchUserReviews(userId)).find((r) => r.toiletId === toiletId);
+      if (activeToiletId.current === toiletId && useAuthStore.getState().user?.uuid === userId) {
+        setReviewEditor({ toiletId, userId, review: existing });
+      }
+    } catch {
+      showToast('No hemos podido cargar tu reseña. Vuelve a intentarlo.');
+    } finally {
+      setIsOpeningReview(false);
+    }
+  };
+
+  const refreshReviewCaches = (review: Review) => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['toilets', review.toiletId, 'reviews'] }),
+    queryClient.invalidateQueries({ queryKey: ['toilets', review.toiletId, 'detail'] }),
+    queryClient.invalidateQueries({ queryKey: ['toilets', 'map'] }),
+    queryClient.invalidateQueries({
+      queryKey: ['toilets', 'month'],
+      predicate: (query) => query.state.data != null,
+    }),
+    queryClient.invalidateQueries({ queryKey: ['users', review.userId, 'reviews'] }),
+  ]);
+
+  const showReviewError = (error: unknown) => {
+    const status = isAxiosError(error) ? error.response?.status : undefined;
+    showToast(status === 403 ? 'No tienes permiso para editar esta reseña.'
+      : status === 401 ? 'Inicia sesión de nuevo para guardar tu reseña.'
+      : status === 404 ? 'Esta reseña ya no está disponible.'
+      : status === 400 ? 'Revisa las puntuaciones antes de guardar.'
+      : 'No se ha podido guardar la reseña. Vuelve a intentarlo.');
+  };
+
+  const createReviewMutation = useMutation({
+    mutationFn: ({ toiletId, data }: { toiletId: string; userId: string; data: CreateReviewRequest }) =>
+      reviewsApi.createReview(toiletId, data),
+    onSuccess: async (review) => {
+      setReviewEditor(null);
+      showToast('🎉 ¡Reseña enviada con éxito! +10 puntos conseguidos.');
+      await refreshReviewCaches(review);
+      try {
+        const me = await authApi.getMe();
+        if (useAuthStore.getState().user?.uuid === me.uuid) useAuthStore.getState().setUser(me);
+      } catch {
+        showToast('Reseña creada. No hemos podido actualizar tus puntos en pantalla.');
+      }
+    },
+    onError: async (error, { toiletId, userId }) => {
+      if (isAxiosError(error) && error.response?.status === 409
+          && typeof error.response.data?.type === 'string'
+          && error.response.data.type.endsWith('/duplicate-review')) {
+        showToast('Ya habías valorado este baño. Puedes editar tu reseña.');
+        try {
+          const existing = (await fetchUserReviews(userId)).find((r) => r.toiletId === toiletId);
+          if (existing && activeToiletId.current === toiletId && useAuthStore.getState().user?.uuid === userId) {
+            setReviewEditor({ toiletId, userId, review: existing });
+          } else if (!existing) {
+            showToast('Tu reseña ya existe, pero no hemos podido cargarla. Inténtalo de nuevo.');
+          }
+        } catch {
+          showToast('Tu reseña ya existe. No hemos podido cargarla; vuelve a intentarlo.');
+        }
+        return;
+      }
+      showReviewError(error);
+    },
+  });
+
+  const updateReviewMutation = useMutation({
+    mutationFn: ({ reviewId, data }: { reviewId: string; data: CreateReviewRequest }) =>
+      reviewsApi.updateReview(reviewId, data),
+    onSuccess: async (review) => {
+      setReviewEditor(null);
+      showToast('Reseña actualizada correctamente');
+      await refreshReviewCaches(review);
+    },
+    onError: showReviewError,
+  });
+
+  // Image upload mutation
+  const uploadImageMutation = useMutation({
+    mutationFn: (file: File) => imagesApi.uploadImage(selectedToilet!.id, file),
+    onSuccess: async () => {
+      showToast('📸 ¡Imagen subida! +5 puntos conseguidos.');
+      queryClient.invalidateQueries({ queryKey: ['toilets', selectedToilet?.id, 'images'] });
+      if (isAuthenticated) {
+        const me = await authApi.getMe();
+        useAuthStore.getState().setUser(me);
+      }
+    },
+    onError: () => {
+      showToast('No se ha podido subir la imagen. Comprueba tu conexión y vuelve a intentarlo.');
+    },
+  });
+
+  const handleMapClick = (lat: number, lng: number) => {
+    if (isAddingToilet) {
+      setPendingCoords({ lat, lng });
+      setIsAddingToilet(false);
+    }
+  };
+
+  return (
+    <div className="relative w-screen h-screen overflow-hidden bg-zinc-100 select-none">
+      {/* MAP BACKGROUND */}
+      <MapView
+        toilets={toilets}
+        selectedToiletId={selectedToilet?.id || null}
+        onSelectToilet={selectToilet}
+        onBoundsChange={setBounds}
+        onMapClick={handleMapClick}
+        isAddingToilet={isAddingToilet}
+      />
+
+      {/* TOP RIGHT PROFILE / LOGIN BUTTON (Apple style) */}
+      <div className="absolute top-4 right-4 z-20 pointer-events-auto">
+        {isAuthenticated && user ? (
+          <div className="bg-white/90 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 p-1.5 flex items-center">
+            <button
+              onClick={() => setIsProfileOpen(true)}
+              className="flex items-center gap-2 py-1 px-2.5 rounded-xl hover:bg-zinc-100 transition-colors cursor-pointer"
+            >
+              <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center">
+                {user.username.charAt(0).toUpperCase()}
+              </div>
+              <span className="text-xs font-semibold text-zinc-800">
+                Lvl {user.level}
+              </span>
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setIsAuthOpen(true)}
+            className="flex items-center gap-2 py-2.5 px-4 bg-white/90 hover:bg-white active:scale-95 text-zinc-800 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 text-xs font-semibold transition-all cursor-pointer group"
+          >
+            <div className="w-6 h-6 rounded-full bg-zinc-100 group-hover:bg-blue-50 text-zinc-500 group-hover:text-[#007aff] flex items-center justify-center transition-colors">
+              <UserIcon className="w-3.5 h-3.5" />
+            </div>
+            <span>Entrar</span>
+          </button>
+        )}
+      </div>
+
+      {/* TOILET OF THE MONTH PILL (Apple style) */}
+      {toiletOfTheMonth && (
+        <div className="absolute top-4 left-4 z-20">
+          <button
+            onClick={() => selectToilet(toiletOfTheMonth)}
+            className="flex items-center gap-2 py-2 px-3.5 bg-white/90 hover:bg-white active:scale-95 text-zinc-900 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 text-xs font-semibold transition-all cursor-pointer group"
+          >
+            <div className="w-5 h-5 rounded-full bg-amber-50 border border-amber-200/60 flex items-center justify-center text-amber-600">
+              <Crown className="w-3 h-3 fill-amber-500 text-amber-500" />
+            </div>
+            <span>Baño del Mes · {toiletOfTheMonth.city}</span>
+          </button>
+        </div>
+      )}
+
+      {/* FLOATING ACTION BUTTON (Add Toilet) */}
+      <div className="absolute bottom-6 left-6 z-20">
+        <button
+          onClick={() => {
+            if (!isAuthenticated) {
+              setIsAuthOpen(true);
+            } else {
+              setIsAddingToilet(!isAddingToilet);
+            }
+          }}
+          className={`flex items-center gap-2.5 px-4.5 py-3 rounded-2xl shadow-xl font-medium text-xs transition-all active:scale-95 cursor-pointer border ${
+            isAddingToilet
+              ? 'bg-zinc-900 text-white border-zinc-800'
+              : 'bg-white/95 backdrop-blur-xl text-zinc-900 border-black/5 hover:bg-white'
+          }`}
+        >
+          <Plus className={`w-4 h-4 ${isAddingToilet ? 'rotate-45 text-zinc-400' : 'text-zinc-600'} transition-transform`} />
+          <span>{isAddingToilet ? 'Cancelar colocación' : 'Añadir Baño'}</span>
+        </button>
+      </div>
+
+      {/* TOAST FEEDBACK NOTIFICATION */}
+      {toastMessage && (
+        <div role="status" aria-live="polite" className="absolute bottom-6 right-6 z-[60] bg-zinc-900/95 text-white backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-2xl text-xs font-medium animate-in fade-in slide-in-from-bottom duration-200 flex items-center gap-2 border border-white/10">
+          <Check className="w-3.5 h-3.5 text-emerald-400" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* BOTTOM SHEET DETAIL */}
+      <ToiletSheet
+        toilet={toiletDetail ?? selectedToilet}
+        currentUserId={isAuthenticated ? user?.uuid : undefined}
+        currentUserReview={currentUserReview}
+        isOpeningReview={isOpeningReview}
+        onEditReview={(review) => { void openReview(review); }}
+        reviews={reviews}
+        images={images}
+        isLoadingReviews={isLoadingReviews}
+        isReviewsError={isReviewsError}
+        isFetchNextPageError={isFetchNextPageError}
+        isFetchingReviews={isFetchingReviews}
+        hasMoreReviews={hasNextPage}
+        isLoadingMoreReviews={isFetchingNextPage}
+        onLoadMoreReviews={() => { if (hasNextPage && !isFetchingReviews) void fetchNextPage(); }}
+        onRetryReviews={() => { if (!isFetchingReviews) void refetchReviews(); }}
+        isLoadingImages={isLoadingImages}
+        onClose={() => selectToilet(null)}
+        onOpenReviewModal={() => { void openReview(currentUserReview); }}
+        onUploadImage={(file) => {
+          if (!isAuthenticated) {
+            setIsAuthOpen(true);
+          } else {
+            uploadImageMutation.mutate(file);
+          }
+        }}
+        isUploadingImage={uploadImageMutation.isPending}
+      />
+
+      {/* REVIEW MODAL */}
+      {reviewEditor && selectedToilet?.id === reviewEditor.toiletId && user?.uuid === reviewEditor.userId && (
+        <ReviewModal
+          toiletId={reviewEditor.toiletId}
+          initialReview={reviewEditor.review}
+          isOpen={true}
+          onClose={() => setReviewEditor(null)}
+          onSubmit={(data) => {
+            if (reviewEditor.review) {
+              updateReviewMutation.mutate({ reviewId: reviewEditor.review.id, data });
+            } else {
+              createReviewMutation.mutate({ toiletId: reviewEditor.toiletId, userId: reviewEditor.userId, data });
+            }
+          }}
+          isSubmitting={createReviewMutation.isPending || updateReviewMutation.isPending}
+        />
+      )}
+
+      {/* AUTH SHEET */}
+      <AuthSheet
+        isOpen={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        onSuccess={() => {
+          showToast('Sesión iniciada correctamente');
+        }}
+      />
+
+      {/* USER PROFILE MODAL */}
+      <ProfileSheet
+        isOpen={isProfileOpen}
+        onClose={() => setIsProfileOpen(false)}
+      />
+
+      {/* ADD TOILET COORDINATES MODAL */}
+      <AddToiletModal
+        isOpen={!!pendingCoords}
+        coords={pendingCoords}
+        onClose={() => setPendingCoords(null)}
+        onSuccess={(newToilet) => {
+          showToast('Baño creado con éxito en el mapa');
+          queryClient.invalidateQueries({ queryKey: ['toilets', 'map'] });
+          selectToilet(newToilet);
+        }}
+      />
+    </div>
+  );
+};
 </file>
 
 <file path="frontend/src/store/authStore.ts">
@@ -1202,6 +2413,12 @@ export interface PageResponse<T> {
   number: number;
   last: boolean;
   first: boolean;
+}
+
+export interface CursorPageResponse<T> {
+  content: T[];
+  nextCursor: string | null;
+  hasMore: boolean;
 }
 
 export interface CreateToiletRequest {
@@ -2025,6 +3242,55 @@ public class OASConfiguration {
 }
 </file>
 
+<file path="src/main/java/gal/usc/etse/es/shitRun/configuration/SecurityConfiguration.java">
+package gal.usc.etse.es.shitRun.configuration;
+
+import gal.usc.etse.es.shitRun.filter.JWTFilter;
+import gal.usc.etse.es.shitRun.service.AuthenticationService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+
+@Configuration
+@EnableMethodSecurity()
+@RequiredArgsConstructor
+public class SecurityConfiguration {
+    private final JWTFilter jwtFilter;
+    private final AuthenticationService authenticationService;
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
+        return http.authorizeHttpRequests(authorize ->
+                        authorize.requestMatchers("/auth/**").permitAll()
+                                .requestMatchers("/docs/**").permitAll()
+                                .requestMatchers("/images/**").permitAll()
+                                .requestMatchers(org.springframework.http.HttpMethod.GET, "/toilets/**").permitAll()
+                                .requestMatchers(org.springframework.http.HttpMethod.GET, "/achievements").permitAll()
+                                .anyRequest().authenticated()
+
+                )
+                .csrf(AbstractHttpConfigurer::disable)
+                .addFilterAfter(jwtFilter, BasicAuthenticationFilter.class)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .build();
+    }
+
+    @Bean
+    @DependsOnDatabaseInitialization
+    public RoleHierarchy roleHierarchy() {
+        return authenticationService.loadRoleHierarchy();
+    }
+}
+</file>
+
 <file path="src/main/java/gal/usc/etse/es/shitRun/controller/AchievementController.java">
 package gal.usc.etse.es.shitRun.controller;
 
@@ -2170,11 +3436,237 @@ public class AuthenticationController {
 }
 </file>
 
+<file path="src/main/java/gal/usc/etse/es/shitRun/controller/ErrorController.java">
+package gal.usc.etse.es.shitRun.controller;
+
+import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
+import gal.usc.etse.es.shitRun.exception.DuplicateUserException;
+import gal.usc.etse.es.shitRun.exception.InvalidRefreshTokenException;
+import gal.usc.etse.es.shitRun.exception.ReviewNotFoundException;
+import gal.usc.etse.es.shitRun.exception.ToiletNotFoundException;
+import io.jsonwebtoken.JwtException;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+@RestControllerAdvice
+public class ErrorController extends ResponseEntityExceptionHandler {
+    @ExceptionHandler(ToiletNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    @ApiResponse(
+            responseCode = "404",
+            content = @Content(
+                    schema = @Schema(implementation = ProblemDetail.class)
+            )
+    )
+    public ErrorResponse handle(ToiletNotFoundException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+        error.setDetail("The toilet with ID=" + ex.getId() + " cannot be found.");
+        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "toilet-not-found").build().toUri());
+        error.setTitle("Toilet not found");
+
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(ReviewNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    @ApiResponse(
+            responseCode = "404",
+            content = @Content(
+                    schema = @Schema(implementation = ProblemDetail.class)
+            )
+    )
+    public ErrorResponse handle(ReviewNotFoundException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+        error.setDetail("The review with ID=" + ex.getId() + " cannot be found.");
+        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "review-not-found").build().toUri());
+        error.setTitle("Review not found");
+
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(DuplicateReviewException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    @ApiResponse(
+            responseCode = "409",
+            content = @Content(
+                    schema = @Schema(implementation = ProblemDetail.class)
+            )
+    )
+    public ErrorResponse handle(DuplicateReviewException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        error.setDetail("Ya has publicado una reseña para este baño. Puedes editar la reseña existente.");
+        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "duplicate-review").build().toUri());
+        error.setTitle("Review already exists");
+
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public ErrorResponse handle(AccessDeniedException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+        error.setTitle("Access denied");
+        error.setDetail("No tienes permiso para realizar esta operación.");
+        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "access-denied").build().toUri());
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(BadCredentialsException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    @ApiResponse(
+            responseCode = "401",
+            content = @Content(
+                    schema = @Schema(implementation = ProblemDetail.class)
+            )
+    )
+    public ErrorResponse handle(BadCredentialsException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
+        error.setDetail("Provided credentials do not match any registered user");
+        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "bad-credentials").build().toUri());
+        error.setTitle(ex.getMessage());
+
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(JwtException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    @ApiResponse(
+            responseCode = "401",
+            content = @Content(
+                    schema = @Schema(implementation = ProblemDetail.class)
+            )
+    )
+    public ErrorResponse handle(JwtException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
+        error.setDetail(ex.getMessage());
+        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "expired-token").build().toUri());
+        error.setTitle("The token has expired");
+
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(DuplicateUserException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    @ApiResponse(
+            responseCode = "409",
+            content = @Content(
+                    schema = @Schema(implementation = ProblemDetail.class)
+            )
+    )
+    public ErrorResponse handle(DuplicateUserException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+        error.setDetail("Username " + ex.getUser().getUsername() + " already exists in the database.");
+        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "duplicated-user").build().toUri());
+        error.setTitle("User already exists!");
+
+        return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    @ApiResponse(
+            responseCode = "401",
+            content = @Content(
+                    schema = @Schema(implementation = ProblemDetail.class)
+            )
+    )
+    public ErrorResponse handle(InvalidRefreshTokenException ex) {
+        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
+        error.setDetail("Refresh token " + ex.getToken() + " is invalid");
+        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "refresh-token-user").build().toUri());
+        error.setTitle("Invalid refresh token!");
+
+        return ErrorResponse.builder(ex, error).build();
+    }
+}
+</file>
+
+<file path="src/main/java/gal/usc/etse/es/shitRun/controller/ReviewController.java">
+package gal.usc.etse.es.shitRun.controller;
+
+import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
+import gal.usc.etse.es.shitRun.model.entity.User;
+import gal.usc.etse.es.shitRun.service.ReviewService;
+import gal.usc.etse.es.shitRun.service.UserService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.NullMarked;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
+
+import java.util.UUID;
+
+@NullMarked
+@RestController
+@Tag(name = "reviews-controller", description = "Opinions, ratings and toilet feedback")
+@RequiredArgsConstructor
+public class ReviewController {
+    private final ReviewService reviewService;
+    private final UserService userService;
+
+    @PostMapping(path = "toilets/{toiletId}/reviews", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('review:create')")
+    @Operation(summary = "Submit a review", description = "Rate and review a toilet, updating its average stars, tier, and gaining user XP")
+    public ResponseEntity<ReviewDto> create(
+            @PathVariable UUID toiletId,
+            @RequestBody @Valid ReviewDto reviewDto,
+            Authentication authentication
+    ) {
+        User user = userService.loadUserByUsername(authentication.getName());
+        ReviewDto created = reviewService.create(toiletId, reviewDto, user.getUuid());
+
+        return ResponseEntity
+                .created(MvcUriComponentsBuilder.fromMethodName(ReviewController.class, "getById", created.id()).build().toUri())
+                .body(created);
+    }
+
+    @PutMapping(path = "reviews/{id}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('review:update')")
+    @Operation(summary = "Update your review", description = "Edit your own review and recalculate toilet statistics without awarding XP")
+    public ResponseEntity<ReviewDto> update(
+            @PathVariable UUID id,
+            @RequestBody @Valid ReviewDto reviewDto,
+            Authentication authentication
+    ) {
+        User user = userService.loadUserByUsername(authentication.getName());
+        return ResponseEntity.ok(reviewService.update(id, reviewDto, user.getUuid()));
+    }
+
+    @GetMapping(path = "reviews/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('review:read')")
+    @Operation(summary = "Get review detail", description = "Retrieve a review by its ID")
+    public ResponseEntity<ReviewDto> getById(@PathVariable UUID id) {
+        return ResponseEntity.ok(reviewService.getById(id));
+    }
+}
+</file>
+
 <file path="src/main/java/gal/usc/etse/es/shitRun/controller/ToiletController.java">
 package gal.usc.etse.es.shitRun.controller;
 
 import com.fasterxml.jackson.annotation.JsonView;
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
+import gal.usc.etse.es.shitRun.model.dto.ReviewCursorPage;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
+import org.jspecify.annotations.Nullable;
 import gal.usc.etse.es.shitRun.model.dto.ToiletDto;
 import gal.usc.etse.es.shitRun.model.dto.ToiletImageDto;
 import gal.usc.etse.es.shitRun.model.entity.User;
@@ -2296,6 +3788,17 @@ public class ToiletController {
         return ResponseEntity.ok(
                 reviewService.getByToilet(id, PageRequest.of(page, pagesize, Sort.by(Sort.Order.desc("createdAt"))))
         );
+    }
+
+    @GetMapping(path = "{id}/reviews/cursor", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasAuthority('review:read')")
+    @Operation(summary = "Get toilet reviews by cursor", description = "Newest first (createdAt DESC, id DESC). Omit cursor for the first page; size must be 1–100 (default 10).")
+    public ResponseEntity<ReviewCursorPage> getReviewsByCursor(
+            @PathVariable UUID id,
+            @RequestParam(required = false) @Nullable String cursor,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size
+    ) {
+        return ResponseEntity.ok(reviewService.getByToiletCursor(id, cursor, size));
     }
 
     @GetMapping(path = "{id}/images", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -2636,6 +4139,17 @@ public record AchievementDto(
 }
 </file>
 
+<file path="src/main/java/gal/usc/etse/es/shitRun/model/dto/ReviewCursorPage.java">
+package gal.usc.etse.es.shitRun.model.dto;
+
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+
+public record ReviewCursorPage(List<ReviewDto> content, @Nullable String nextCursor, boolean hasMore) {
+}
+</file>
+
 <file path="src/main/java/gal/usc/etse/es/shitRun/model/dto/ReviewDto.java">
 package gal.usc.etse.es.shitRun.model.dto;
 
@@ -2946,7 +4460,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "reviews")
+@Table(name = "reviews", indexes = @Index(name = "idx_reviews_toilet_created_id", columnList = "toilet_id, created_at DESC, id DESC"))
 @Getter
 @Setter
 @Accessors(chain = true)
@@ -3353,6 +4867,7 @@ package gal.usc.etse.es.shitRun.repository;
 import gal.usc.etse.es.shitRun.model.entity.Review;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -3360,6 +4875,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -3367,6 +4883,18 @@ import java.util.UUID;
 @Repository
 public interface ReviewRepository extends JpaRepository<Review, UUID> {
     Page<Review> findByToiletId(UUID toiletId, Pageable pageable);
+
+    @Query("SELECT r FROM Review r JOIN FETCH r.user WHERE r.toilet.id = :toiletId ORDER BY r.createdAt DESC, r.id DESC")
+    List<Review> findLatestByToiletId(@Param("toiletId") UUID toiletId, Limit limit);
+
+    @Query("""
+            SELECT r FROM Review r JOIN FETCH r.user WHERE r.toilet.id = :toiletId
+            AND (r.createdAt < :createdAt OR (r.createdAt = :createdAt AND r.id < :id))
+            ORDER BY r.createdAt DESC, r.id DESC
+            """)
+    List<Review> findAfterByToiletId(@Param("toiletId") UUID toiletId,
+                                   @Param("createdAt") LocalDateTime createdAt,
+                                   @Param("id") UUID id, Limit limit);
 
     List<Review> findByToiletId(UUID toiletId);
 
@@ -3519,6 +5047,7 @@ import gal.usc.etse.es.shitRun.model.dto.UserAchievementDto;
 import gal.usc.etse.es.shitRun.repository.AchievementRepository;
 import gal.usc.etse.es.shitRun.repository.UserAchievementRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -3530,6 +5059,7 @@ public class AchievementService {
     private final AchievementRepository achievementRepository;
     private final UserAchievementRepository userAchievementRepository;
 
+    @Cacheable(cacheNames = "achievements", sync = true)
     public List<AchievementDto> getAll() {
         return achievementRepository.findAll().stream().map(AchievementDto::from).toList();
     }
@@ -3821,6 +5351,174 @@ public class GamificationService {
                 .setUnlockedAt(LocalDateTime.now());
 
         userAchievementRepository.save(ua);
+    }
+}
+</file>
+
+<file path="src/main/java/gal/usc/etse/es/shitRun/service/ReviewCursor.java">
+package gal.usc.etse.es.shitRun.service;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.UUID;
+
+// Versioned, opaque boundary scoped to a toilet; no database lookup is needed to resume it.
+record ReviewCursor(UUID toiletId, LocalDateTime createdAt, UUID id) {
+    String encode() {
+        String value = "1|" + toiletId + "|" + createdAt + "|" + id;
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static ReviewCursor decode(String value, UUID toiletId) {
+        try {
+            if (value.length() > 256 || !value.matches("[A-Za-z0-9_-]+")) {
+                throw new IllegalArgumentException();
+            }
+            String[] parts = new String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8).split("\\|", -1);
+            if (parts.length != 4 || !parts[0].equals("1")) {
+                throw new IllegalArgumentException();
+            }
+            ReviewCursor cursor = new ReviewCursor(UUID.fromString(parts[1]),
+                    LocalDateTime.parse(parts[2]), UUID.fromString(parts[3]));
+            if (!cursor.toiletId().equals(toiletId) || !cursor.encode().equals(value)) {
+                throw new IllegalArgumentException();
+            }
+            return cursor;
+        } catch (IllegalArgumentException | java.time.format.DateTimeParseException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El cursor de opiniones no es válido.");
+        }
+    }
+}
+</file>
+
+<file path="src/main/java/gal/usc/etse/es/shitRun/service/ReviewService.java">
+package gal.usc.etse.es.shitRun.service;
+
+import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
+import gal.usc.etse.es.shitRun.exception.ReviewNotFoundException;
+import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
+import gal.usc.etse.es.shitRun.model.dto.ReviewCursorPage;
+import gal.usc.etse.es.shitRun.model.entity.Review;
+import gal.usc.etse.es.shitRun.model.entity.Toilet;
+import gal.usc.etse.es.shitRun.model.entity.User;
+import gal.usc.etse.es.shitRun.repository.ReviewRepository;
+import gal.usc.etse.es.shitRun.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Pageable;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class ReviewService {
+    private final ReviewRepository reviewRepository;
+    private final ToiletService toiletService;
+    private final UserRepository userRepository;
+    private final GamificationService gamificationService;
+
+    @Transactional
+    public ReviewDto create(UUID toiletId, ReviewDto dto, UUID userId) {
+        if (reviewRepository.existsByUserUuidAndToiletId(userId, toiletId)) {
+            throw new DuplicateReviewException(userId, toiletId);
+        }
+
+        Toilet toilet = toiletService.getEntity(toiletId);
+        User user = userRepository.findById(userId).orElseThrow(() -> new UsernameNotFoundException(userId.toString()));
+
+        Review review = new Review()
+                .setUser(user)
+                .setToilet(toilet)
+                .setCreatedAt(LocalDateTime.now());
+
+        applyEditableFields(review, dto);
+        Review saved = reviewRepository.save(review);
+
+        // Recalcular estadísticas del baño
+        toiletService.recalculateStats(toiletId);
+
+        // Asignar puntos y comprobar logros
+        gamificationService.awardPoints(userId, "REVIEW");
+        gamificationService.checkAchievements(userId);
+
+        return ReviewDto.from(saved);
+    }
+
+    @Transactional
+    public ReviewDto update(UUID id, ReviewDto dto, UUID userId) {
+        Review review = reviewRepository.findById(id).orElseThrow(() -> new ReviewNotFoundException(id));
+        if (!review.getUser().getUuid().equals(userId)) {
+            throw new AccessDeniedException("Solo puedes editar tus propias reseñas.");
+        }
+
+        applyEditableFields(review, dto);
+        Review saved = reviewRepository.save(review);
+        toiletService.recalculateStats(review.getToilet().getId());
+        return ReviewDto.from(saved);
+    }
+
+    // Explicit allowlist: identity, owner, toilet and creation date never come from the request.
+    private void applyEditableFields(Review review, ReviewDto dto) {
+        review
+                .setStars(dto.stars())
+                .setOpinionText(dto.opinionText())
+                .setHasPaper(dto.hasPaper())
+                .setAccessible(dto.isAccessible())
+                .setSmellScore(dto.smellScore())
+                .setCleanScore(dto.cleanScore())
+                .setHasMirror(dto.hasMirror())
+                .setHasDryer(dto.hasDryer())
+                .setHasShowers(dto.hasShowers())
+                .setHasDiaperTable(dto.hasDiaperTable())
+                .setHasBenches(dto.hasBenches());
+    }
+
+    public Page<ReviewDto> getByToilet(UUID toiletId, Pageable pageable) {
+        return reviewRepository.findByToiletId(toiletId, pageable).map(ReviewDto::from);
+    }
+
+    @Transactional(readOnly = true)
+    public ReviewCursorPage getByToiletCursor(UUID toiletId, @Nullable String cursor, int size) {
+        if (size < 1 || size > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El tamaño debe estar entre 1 y 100.");
+        }
+        List<Review> rows;
+        if (cursor == null) {
+            rows = reviewRepository.findLatestByToiletId(toiletId, Limit.of(size + 1));
+        } else {
+            ReviewCursor boundary = ReviewCursor.decode(cursor, toiletId);
+            rows = reviewRepository.findAfterByToiletId(toiletId, boundary.createdAt(), boundary.id(), Limit.of(size + 1));
+        }
+        boolean hasMore = rows.size() > size;
+        List<ReviewDto> content = rows.stream().limit(size).map(ReviewDto::from).toList();
+        String nextCursor = null;
+        if (hasMore) {
+            ReviewDto last = content.getLast();
+            nextCursor = new ReviewCursor(toiletId, last.createdAt(), last.id()).encode();
+        }
+        return new ReviewCursorPage(content, nextCursor, hasMore);
+    }
+
+    public List<ReviewDto> getByUser(UUID userId) {
+        return reviewRepository.findByUserUuid(userId).stream().map(ReviewDto::from).toList();
+    }
+
+    public ReviewDto getById(UUID id) {
+        return reviewRepository.findById(id).map(ReviewDto::from).orElseThrow(() -> new ReviewNotFoundException(id));
     }
 }
 </file>
@@ -4121,6 +5819,7 @@ package gal.usc.etse.es.shitRun;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.data.web.config.EnableSpringDataWebSupport;
 import org.springframework.hateoas.config.EnableHypermediaSupport;
 
@@ -4129,6 +5828,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import static org.springframework.data.web.config.EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO;
 
 @SpringBootApplication
+@EnableCaching
 @EnableScheduling
 @EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)
 @EnableHypermediaSupport(type = EnableHypermediaSupport.HypermediaType.HAL)
@@ -4309,6 +6009,51 @@ public class JsonPatchUtil {
 }
 </file>
 
+<file path="src/main/resources/sql/01-auth.sql">
+TRUNCATE permissions, roles, role_hierarchy, role_permissions CASCADE;
+
+INSERT INTO permissions(id, resource, action)
+VALUES ('toilet:read', 'toilet', 'read'),
+       ('toilet:create', 'toilet', 'create'),
+       ('toilet:update', 'toilet', 'update'),
+       ('toilet:delete', 'toilet', 'delete'),
+       ('review:read', 'review', 'read'),
+       ('review:create', 'review', 'create'),
+       ('review:update', 'review', 'update'),
+       ('review:delete', 'review', 'delete'),
+       ('toilet_image:create', 'toilet_image', 'create'),
+       ('toilet_image:delete', 'toilet_image', 'delete'),
+       ('users:read', 'users', 'read'),
+       ('users:create', 'users', 'create'),
+       ('users:update', 'users', 'update'),
+       ('users:delete', 'users', 'delete'),
+       ('achievement:read', 'achievement', 'read');
+
+INSERT INTO roles(rolename)
+VALUES ('ADMIN'),
+       ('USER');
+
+INSERT INTO role_hierarchy(role, includes)
+VALUES ('ADMIN', 'USER');
+
+INSERT INTO role_permissions(role, permission)
+VALUES ('USER', 'toilet:read'),
+       ('USER', 'toilet:create'),
+       ('USER', 'review:read'),
+       ('USER', 'review:create'),
+       ('USER', 'review:update'),
+       ('USER', 'toilet_image:create'),
+       ('USER', 'users:read'),
+       ('USER', 'achievement:read'),
+       ('ADMIN', 'toilet:update'),
+       ('ADMIN', 'toilet:delete'),
+       ('ADMIN', 'review:delete'),
+       ('ADMIN', 'toilet_image:delete'),
+       ('ADMIN', 'users:create'),
+       ('ADMIN', 'users:update'),
+       ('ADMIN', 'users:delete');
+</file>
+
 <file path="src/main/resources/sql/02-users.sql">
 TRUNCATE users, user_roles CASCADE;
 
@@ -4361,6 +6106,9 @@ spring.datasource.username=admin
 spring.datasource.password=admin
 spring.data.redis.host=localhost
 spring.data.redis.port=6379
+spring.cache.type=caffeine
+spring.cache.cache-names=achievements
+spring.cache.caffeine.spec=expireAfterWrite=15m
 spring.jackson.serialization.indent-output=true
 spring.jackson.mapper.default-view-inclusion=true
 auth.jwt.ttl=PT15M
@@ -4531,6 +6279,531 @@ class ReviewControllerTest {
             return http.csrf(csrf -> csrf.disable())
                     .authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).build();
         }
+    }
+}
+</file>
+
+<file path="src/test/java/gal/usc/etse/es/shitRun/controller/ToiletReviewCursorControllerTest.java">
+package gal.usc.etse.es.shitRun.controller;
+
+import gal.usc.etse.es.shitRun.model.entity.Review;
+import gal.usc.etse.es.shitRun.model.entity.Toilet;
+import gal.usc.etse.es.shitRun.repository.ReviewRepository;
+import gal.usc.etse.es.shitRun.repository.UserRepository;
+import gal.usc.etse.es.shitRun.service.*;
+import org.junit.jupiter.api.*;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
+
+class ToiletReviewCursorControllerTest {
+    private AnnotationConfigWebApplicationContext context;
+    private MockMvc mvc;
+    private ReviewRepository reviews;
+    private final UUID toiletId = UUID.randomUUID();
+
+    @BeforeEach
+    void setup() {
+        context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(new MockServletContext());
+        context.register(Config.class);
+        context.refresh();
+        mvc = webAppContextSetup(context).apply(springSecurity()).build();
+        reviews = context.getBean(ReviewRepository.class);
+    }
+
+    @AfterEach
+    void close() { context.close(); }
+
+    @Test
+    void defaultsToTenAndSerializesTerminalCursorAsNull() throws Exception {
+        when(reviews.findLatestByToiletId(eq(toiletId), any())).thenReturn(List.of());
+        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.hasMore").value(false))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"nextCursor\":null")));
+        verify(reviews).findLatestByToiletId(toiletId, Limit.of(11));
+    }
+
+    @Test
+    void returnsAndAcceptsCursorAndRejectsItForAnotherToilet() throws Exception {
+        Review review = new Review().setId(UUID.randomUUID()).setToilet(new Toilet().setId(toiletId))
+                .setCreatedAt(LocalDateTime.of(2026, 10, 28, 12, 0));
+        when(reviews.findLatestByToiletId(eq(toiletId), any())).thenReturn(List.of(review, review));
+        String response = mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).param("size", "1")
+                        .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.hasMore").value(true))
+                .andExpect(jsonPath("$.content[0].id").value(review.getId().toString()))
+                .andReturn().getResponse().getContentAsString();
+        String cursor = new tools.jackson.databind.ObjectMapper().readTree(response).get("nextCursor").asString();
+        when(reviews.findAfterByToiletId(eq(toiletId), any(), any(), any())).thenReturn(List.of());
+        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).param("cursor", cursor)
+                        .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
+                .andExpect(status().isOk());
+        verify(reviews).findAfterByToiletId(toiletId, review.getCreatedAt(), review.getId(), Limit.of(11));
+        mvc.perform(get("/toilets/{id}/reviews/cursor", UUID.randomUUID()).param("cursor", cursor)
+                        .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void invalidParametersReturnBadRequest() throws Exception {
+        for (String size : List.of("0", "-1", "101", "abc", "1.5", "2147483648")) {
+            mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).param("size", size)
+                            .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
+                    .andExpect(status().isBadRequest());
+        }
+        for (String cursor : List.of("", " ", "bad-cursor", "a".repeat(257))) {
+            mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).param("cursor", cursor)
+                            .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get("/toilets/not-a-uuid/reviews/cursor")
+                        .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(reviews);
+    }
+
+    @Test
+    void requiresSameAuthenticationAndPermissionAsLegacyEndpoint() throws Exception {
+        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId)).andExpect(status().is4xxClientError());
+        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId)
+                        .with(user("writer").authorities(new SimpleGrantedAuthority("review:create"))))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(reviews);
+    }
+
+    @Test
+    void legacyEndpointStillReturnsNumberedPage() throws Exception {
+        when(reviews.findByToiletId(eq(toiletId), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(2, 5), 0));
+        mvc.perform(get("/toilets/{id}/reviews", toiletId).param("page", "2").param("size", "5")
+                        .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.number").value(2)).andExpect(jsonPath("$.size").value(5))
+                .andExpect(jsonPath("$.totalElements").value(0));
+        verify(reviews, never()).findLatestByToiletId(any(), any());
+    }
+
+    @Configuration
+    @EnableWebMvc
+    @EnableWebSecurity
+    @EnableMethodSecurity
+    static class Config {
+        @Bean ReviewRepository reviews() { return mock(ReviewRepository.class); }
+        @Bean ReviewService service(ReviewRepository reviews) {
+            return new ReviewService(reviews, mock(ToiletService.class), mock(UserRepository.class), mock(GamificationService.class));
+        }
+        @Bean ToiletController controller(ReviewService service) {
+            return new ToiletController(mock(ToiletService.class), service, mock(ToiletImageService.class), mock(UserService.class));
+        }
+        @Bean ErrorController errors() { return new ErrorController(); }
+        @Bean SecurityFilterChain security(HttpSecurity http) {
+            return http.csrf(csrf -> csrf.disable())
+                    .authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).build();
+        }
+    }
+}
+</file>
+
+<file path="src/test/java/gal/usc/etse/es/shitRun/repository/ReviewCursorPaginationTest.java">
+package gal.usc.etse.es.shitRun.repository;
+
+import gal.usc.etse.es.shitRun.model.dto.ReviewCursorPage;
+import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
+import gal.usc.etse.es.shitRun.model.entity.*;
+import gal.usc.etse.es.shitRun.service.GamificationService;
+import gal.usc.etse.es.shitRun.service.ReviewService;
+import gal.usc.etse.es.shitRun.service.ToiletService;
+import jakarta.persistence.EntityManager;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+// Opt in with ENSER_TEST_DB_URL pointing to a disposable local PostgreSQL database named enser_cursor_test.
+// Uses a unique schema and never loads application.properties or application seed scripts.
+@EnabledIfEnvironmentVariable(named = "ENSER_TEST_DB_URL", matches = ".+")
+class ReviewCursorPaginationTest {
+    private static SessionFactory factory;
+    private static final List<String> sql = new ArrayList<>();
+    private EntityManager em;
+    private ReviewService service;
+    private UUID toiletId;
+    private UUID userId;
+    private static final LocalDateTime DATE = LocalDateTime.of(2026, 10, 28, 12, 0, 0, 123456000);
+
+    @BeforeAll
+    static void database() {
+        String url = System.getenv("ENSER_TEST_DB_URL");
+        assertTrue(url.matches("jdbc:postgresql://(localhost|127\\.0\\.0\\.1):[0-9]+/enser_cursor_test(\\?.*)?"),
+                "Only a disposable local enser_cursor_test database is allowed");
+        Configuration config = new Configuration();
+        for (Class<?> entity : List.of(Review.class, User.class, Toilet.class, Role.class, Permission.class,
+                ToiletImage.class, Achievement.class, UserAchievement.class, RefreshToken.class)) {
+            config.addAnnotatedClass(entity);
+        }
+        config.setProperty("hibernate.connection.url", url);
+        config.setProperty("hibernate.hbm2ddl.auto", "create-drop");
+        config.setProperty("hibernate.default_schema", "cursor_" + UUID.randomUUID().toString().replace("-", ""));
+        config.setProperty("hibernate.hbm2ddl.create_namespaces", "true");
+        config.getProperties().put("hibernate.session_factory.statement_inspector", (StatementInspector) statement -> {
+            sql.add(statement);
+            return statement;
+        });
+        factory = config.buildSessionFactory();
+    }
+
+    @AfterAll
+    static void closeDatabase() {
+        if (factory != null) factory.close();
+    }
+
+    @BeforeEach
+    void setup() {
+        em = factory.createEntityManager();
+        em.getTransaction().begin();
+        User user = new User().setUsername(UUID.randomUUID().toString()).setEmail(UUID.randomUUID() + "@test.invalid")
+                .setPassword("test-only").setCreatedAt(LocalDate.now());
+        em.persist(user);
+        Toilet toilet = new Toilet().setLatitude(BigDecimal.ONE).setLongitude(BigDecimal.ONE);
+        em.persist(toilet);
+        userId = user.getUuid();
+        toiletId = toilet.getId();
+        em.getTransaction().commit();
+        service = new ReviewService(new JpaRepositoryFactory(em).getRepository(ReviewRepository.class),
+                mock(ToiletService.class), mock(UserRepository.class), mock(GamificationService.class));
+    }
+
+    @AfterEach
+    void closeEntityManager() {
+        if (em.getTransaction().isActive()) em.getTransaction().rollback();
+        em.close();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 10, 11, 25})
+    void traversesEveryReviewOnceWithTiedDatesAndUnsignedUuidOrdering(int count) {
+        List<UUID> expected = seed(count);
+        // Another toilet must never leak into any page.
+        Toilet other = new Toilet().setLatitude(BigDecimal.TEN).setLongitude(BigDecimal.TEN);
+        em.getTransaction().begin();
+        em.persist(other);
+        em.getTransaction().commit();
+        insert(UUID.randomUUID(), other.getId(), DATE.plusDays(1));
+        sql.clear();
+        List<UUID> actual = new ArrayList<>();
+        String cursor = null;
+        do {
+            ReviewCursorPage page = service.getByToiletCursor(toiletId, cursor, 10);
+            actual.addAll(page.content().stream().map(ReviewDto::id).toList());
+            assertEquals(Math.min(10, count - (actual.size() - page.content().size())), page.content().size());
+            assertEquals(actual.size() < count, page.hasMore());
+            assertEquals(page.hasMore(), page.nextCursor() != null);
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        assertEquals(expected, actual);
+        assertEquals(actual.size(), new HashSet<>(actual).size());
+        assertTrue(sql.stream().noneMatch(s -> s.toLowerCase(Locale.ROOT).contains("offset")), sql.toString());
+        assertTrue(sql.stream().noneMatch(s -> s.toLowerCase(Locale.ROOT).contains("count(")), sql.toString());
+    }
+
+    @Test
+    void newReviewsDoNotShiftContinuationAndAppearOnRefresh() {
+        List<UUID> expected = seed(25);
+        ReviewCursorPage first = service.getByToiletCursor(toiletId, null, 10);
+        UUID newest = UUID.randomUUID();
+        insert(newest, toiletId, DATE.plusSeconds(1));
+        // A new row with the boundary timestamp but a larger UUID also belongs before the cursor.
+        insert(UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"), toiletId, DATE);
+        List<UUID> actual = new ArrayList<>(first.content().stream().map(ReviewDto::id).toList());
+        String cursor = first.nextCursor();
+        while (cursor != null) {
+            ReviewCursorPage page = service.getByToiletCursor(toiletId, cursor, 10);
+            actual.addAll(page.content().stream().map(ReviewDto::id).toList());
+            cursor = page.nextCursor();
+        }
+        assertEquals(expected, actual);
+        assertEquals(newest, service.getByToiletCursor(toiletId, null, 10).content().getFirst().id());
+    }
+
+    @Test
+    void editingOrRemovingBoundaryDoesNotInvalidateCursor() {
+        seed(11);
+        ReviewCursorPage first = service.getByToiletCursor(toiletId, null, 10);
+        ReviewDto last = first.content().getLast();
+        em.getTransaction().begin();
+        service.update(last.id(), new ReviewDto(null, null, null, null, 5, "Edited", false, false,
+                3, 3, false, false, false, false, false, null), userId);
+        em.getTransaction().commit();
+        assertEquals(first.content().stream().map(ReviewDto::id).toList(),
+                service.getByToiletCursor(toiletId, null, 10).content().stream().map(ReviewDto::id).toList());
+        assertEquals("Edited", service.getByToiletCursor(toiletId, null, 10).content().getLast().opinionText());
+        assertEquals(last.createdAt(), em.find(Review.class, last.id()).getCreatedAt());
+        em.getTransaction().begin();
+        em.remove(em.find(Review.class, last.id()));
+        em.getTransaction().commit();
+        assertEquals(1, service.getByToiletCursor(toiletId, first.nextCursor(), 10).content().size());
+    }
+
+    private List<UUID> seed(int count) {
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            // Exercise UUIDs on both sides of Java's signed-long boundary; PostgreSQL uses unsigned ordering.
+            UUID id = UUID.fromString((i % 2 == 0 ? "8" : "7") + UUID.randomUUID().toString().substring(1));
+            insert(id, toiletId, DATE.minusDays(i / 21));
+            ids.add(id);
+        }
+        ids.sort(Comparator.<UUID, LocalDateTime>comparing(id -> em.find(Review.class, id).getCreatedAt())
+                .thenComparing(UUID::toString).reversed());
+        return ids;
+    }
+
+    private void insert(UUID id, UUID toilet, LocalDateTime date) {
+        em.getTransaction().begin();
+        em.createNativeQuery("""
+                INSERT INTO {h-schema}reviews (id, user_id, toilet_id, stars, smell_score, clean_score, created_at,
+                has_paper, is_accessible, has_mirror, has_dryer, has_showers, has_diaper_table, has_benches)
+                VALUES (:id, :user, :toilet, 3, 3, 3, :date, false, false, false, false, false, false, false)
+                """).setParameter("id", id).setParameter("user", userId)
+                .setParameter("toilet", toilet).setParameter("date", date).executeUpdate();
+        em.getTransaction().commit();
+    }
+}
+</file>
+
+<file path="src/test/java/gal/usc/etse/es/shitRun/service/AchievementServiceCacheTest.java">
+package gal.usc.etse.es.shitRun.service;
+
+import com.github.benmanes.caffeine.cache.Caffeine;
+import gal.usc.etse.es.shitRun.model.dto.AchievementDto;
+import gal.usc.etse.es.shitRun.model.dto.UserAchievementDto;
+import gal.usc.etse.es.shitRun.model.entity.Achievement;
+import gal.usc.etse.es.shitRun.model.entity.UserAchievement;
+import gal.usc.etse.es.shitRun.repository.AchievementRepository;
+import gal.usc.etse.es.shitRun.repository.UserAchievementRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.cache.autoconfigure.CacheAutoConfiguration;
+import org.springframework.boot.cache.autoconfigure.CacheManagerCustomizer;
+import org.springframework.boot.cache.autoconfigure.CacheProperties;
+import org.springframework.cache.annotation.EnableCaching;
+import org.springframework.cache.caffeine.CaffeineCacheManager;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.PropertySource;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class AchievementServiceCacheTest {
+    private AnnotationConfigApplicationContext context;
+    private AchievementService service;
+    private AchievementRepository achievements;
+    private UserAchievementRepository userAchievements;
+    private final Achievement achievement = new Achievement(1, "FIRST_REVIEW", "First review", "/first.png");
+
+    @BeforeEach
+    void setup() {
+        // Load only caching and mocked repositories: no JPA, Redis or SQL initialization.
+        context = new AnnotationConfigApplicationContext(CacheTestConfiguration.class);
+        service = context.getBean(AchievementService.class);
+        achievements = context.getBean(AchievementRepository.class);
+        userAchievements = context.getBean(UserAchievementRepository.class);
+    }
+
+    @AfterEach
+    void close() {
+        context.close();
+    }
+
+    @Test
+    void consecutiveCatalogueRequestsReadRepositoryOnceAndReturnAllFields() {
+        when(achievements.findAll()).thenReturn(List.of(achievement));
+        var expected = List.of(new AchievementDto(1, "FIRST_REVIEW", "First review", "/first.png"));
+
+        assertEquals(expected, service.getAll());
+        assertEquals(expected, service.getAll());
+
+        verify(achievements, times(1)).findAll();
+        verifyNoInteractions(userAchievements);
+        assertEquals(List.of("achievements"),
+                List.copyOf(context.getBean(CaffeineCacheManager.class).getCacheNames()));
+    }
+
+    @Test
+    void catalogueExpiresFifteenMinutesAfterWriteEvenWhenReadInBetween() {
+        var updated = new Achievement(1, "FIRST_REVIEW", "Updated description", "/first.png");
+        when(achievements.findAll()).thenReturn(List.of(achievement)).thenReturn(List.of(updated));
+        AtomicLong clock = context.getBean(AtomicLong.class);
+
+        assertEquals(List.of(AchievementDto.from(achievement)), service.getAll());
+        clock.set(Duration.ofMinutes(15).toNanos() - 1);
+        assertEquals(List.of(AchievementDto.from(achievement)), service.getAll());
+        verify(achievements, times(1)).findAll();
+
+        clock.incrementAndGet();
+        assertEquals(List.of(AchievementDto.from(updated)), service.getAll());
+        assertEquals(List.of(AchievementDto.from(updated)), service.getAll());
+        verify(achievements, times(2)).findAll();
+    }
+
+    @Test
+    void unlockedAchievementsAreAlwaysReadFreshAndRemainSpecificToEachUser() {
+        UUID firstUser = UUID.randomUUID();
+        UUID secondUser = UUID.randomUUID();
+        var unlocked = new UserAchievement().setAchievement(achievement)
+                .setUnlockedAt(LocalDateTime.of(2026, 10, 28, 12, 0));
+        when(userAchievements.findByUserUuid(firstUser)).thenReturn(List.of()).thenReturn(List.of(unlocked));
+        when(userAchievements.findByUserUuid(secondUser)).thenReturn(List.of());
+
+        assertEquals(List.of(), service.getByUser(firstUser));
+        assertEquals(List.of(UserAchievementDto.from(unlocked)), service.getByUser(firstUser));
+        assertEquals(List.of(), service.getByUser(secondUser));
+
+        verify(userAchievements, times(2)).findByUserUuid(firstUser);
+        verify(userAchievements).findByUserUuid(secondUser);
+        verifyNoInteractions(achievements);
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableCaching
+    @Import({CacheAutoConfiguration.class, AchievementService.class})
+    @PropertySource("classpath:application.properties")
+    static class CacheTestConfiguration {
+        @Bean
+        AchievementRepository achievements() {
+            return mock(AchievementRepository.class);
+        }
+
+        @Bean
+        UserAchievementRepository userAchievements() {
+            return mock(UserAchievementRepository.class);
+        }
+
+        @Bean
+        AtomicLong clock() {
+            return new AtomicLong();
+        }
+
+        @Bean
+        CacheManagerCustomizer<CaffeineCacheManager> testClock(CacheProperties properties, AtomicLong clock) {
+            // Preserve the production cache specification; only replace the clock to avoid sleeping.
+            return manager -> manager.setCaffeine(Caffeine.from(properties.getCaffeine().getSpec()).ticker(clock::get));
+        }
+    }
+}
+</file>
+
+<file path="src/test/java/gal/usc/etse/es/shitRun/service/ReviewCursorTest.java">
+package gal.usc.etse.es.shitRun.service;
+
+import gal.usc.etse.es.shitRun.repository.ReviewRepository;
+import gal.usc.etse.es.shitRun.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class ReviewCursorTest {
+    private final UUID toiletId = UUID.randomUUID();
+    private final ReviewRepository reviews = mock(ReviewRepository.class);
+    private final ReviewService service = new ReviewService(reviews, mock(ToiletService.class),
+            mock(UserRepository.class), mock(GamificationService.class));
+
+    @Test
+    void roundTripsFullTimestampPrecisionAndUuid() {
+        var boundary = new ReviewCursor(toiletId, LocalDateTime.of(2026, 10, 28, 12, 30, 1, 123456789),
+                UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
+        assertEquals(boundary, ReviewCursor.decode(boundary.encode(), toiletId));
+        assertFalse(boundary.encode().contains("="));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "not-a-cursor", "%%%", "eA==", "é", "eA"})
+    void rejectsMalformedCursorsBeforeQuerying(String cursor) {
+        assertBadCursor(cursor);
+    }
+
+    @Test
+    void rejectsWrongVersionFieldsDateUuidScopeAndOversizedInput() {
+        String date = "2026-10-28T12:00";
+        String id = UUID.randomUUID().toString();
+        for (String value : new String[]{"2|" + toiletId + "|" + date + "|" + id,
+                "1|" + toiletId + "|bad-date|" + id,
+                "1|" + toiletId + "|" + date + "|bad-uuid",
+                "1|" + toiletId + "|" + date + "|1-1-1-1-1",
+                "1|" + toiletId + "|" + date + "|" + id + "|extra",
+                "1|" + UUID.randomUUID() + "|" + date + "|" + id}) {
+            assertBadCursor(Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8)));
+        }
+        assertBadCursor("a".repeat(257));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, 101, Integer.MAX_VALUE})
+    void rejectsInvalidSizesBeforeQuerying(int size) {
+        var error = assertThrows(ResponseStatusException.class, () -> service.getByToiletCursor(toiletId, null, size));
+        assertEquals(400, error.getStatusCode().value());
+        verifyNoInteractions(reviews);
+    }
+
+    private void assertBadCursor(String cursor) {
+        var error = assertThrows(ResponseStatusException.class, () -> service.getByToiletCursor(toiletId, cursor, 10));
+        assertEquals(400, error.getStatusCode().value());
+        verifyNoInteractions(reviews);
     }
 }
 </file>
@@ -4819,6 +7092,65 @@ out/
 
 ### VS Code ###
 .vscode/
+</file>
+
+<file path="build.gradle">
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.0.0-SNAPSHOT'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'gal.usc.etse.es'
+version = '0.0.1-SNAPSHOT'
+description = 'rest-demo'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.spring.io/snapshot' }
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    implementation 'org.springframework.boot:spring-boot-starter-cache'
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+    implementation 'org.springframework.boot:spring-boot-starter-hateoas'
+    implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.0-RC1'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-scalar:3.0.0-RC1'
+
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+
+    testCompileOnly 'org.projectlombok:lombok'
+    testAnnotationProcessor 'org.projectlombok:lombok'
+
+    testImplementation 'org.springframework.security:spring-security-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    developmentOnly 'org.springframework.boot:spring-boot-devtools'
+    developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
+
+    runtimeOnly 'org.postgresql:postgresql'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.13.0'
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.13.0'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
 </file>
 
 <file path="compose.yaml">
@@ -5185,7 +7517,7 @@ if "%OS%"=="Windows_NT" endlocal
 </file>
 
 <file path="README.md">
-# EnSer
+# Enser
 </file>
 
 <file path="settings.gradle">
@@ -5201,1724 +7533,6 @@ plugins {
 }
 
 rootProject.name = 'rest-demo'
-</file>
-
-<file path="VALIDATION_REVIEWS.md">
-# Validación de creación y edición de reseñas
-
-Fecha: 2026-10-07. Revisión del diff completo de backend, frontend, permisos y pruebas.
-
-## Correcciones durante la validación
-
-- `SecurityConfiguration`: la jerarquía de permisos se construía antes de la inicialización SQL. Reproducido en una base vacía: login correcto, permiso presente en `role_permissions`, pero operaciones con permisos devolvían 403. `@DependsOnDatabaseInitialization` asegura que la jerarquía se carga después del SQL. Verificado de nuevo en otra base vacía, desde el primer arranque.
-- `MapPage`: callback estable `onBoundsChange={setBounds}`. Chromium reprodujo `Maximum update depth exceeded` con el callback anterior; el efecto de `MapEventsWatcher` volvía a cambiar los límites en cada renderizado. No aparecen esos errores con la corrección.
-- Invalidaciones delimitadas a reseñas, detalle, mapa y reseñas del usuario. No se vuelven a solicitar imágenes al guardar una reseña. Solo se refresca la consulta del baño del mes si contiene datos.
-- La consulta de reseñas del usuario requiere un UUID no vacío: el login establece brevemente un usuario provisional con UUID vacío.
-- La referencia al baño activo se actualiza en el evento de selección, para que una respuesta asíncrona no abra el editor de una selección que ya cambió.
-- Añadida una prueba de regresión que desactiva todos los booleanos, incluido `hasBenches`, y vacía el comentario sin conceder puntos ni logros.
-
-## Integración real del backend
-
-Se usaron las imágenes de `compose.yaml` (`postgres`, `redis:alpine`), las credenciales del proyecto y contenedores separados con el proyecto Docker `review-validation`. Puertos de prueba: PostgreSQL 25432, Redis 16379 y backend 28080. No se reinicializaron los contenedores originales.
-
-El JAR se ejecutó con la configuración del proyecto y overrides de puertos/URL de prueba, Docker Compose automático desactivado y la ruta externa al keystore existente. Se usó una base completamente vacía para comprobar el arranque corregido.
-
-Resultados de peticiones HTTP reales con JWT y persistencia PostgreSQL:
-
-| Comprobación | Resultado |
-| --- | --- |
-| Login como USER | 204, JWT utilizable |
-| Crear reseña | 201 |
-| Puntos al crear | 30 → 40 (+10) en la pasada completa |
-| Segundo POST para el mismo usuario/baño | 409 |
-| ProblemDetail duplicado | `title: Review already exists`, detalle en español y `type: http://localhost:28080/error/duplicate-review` |
-| Editar reseña propia | 200 |
-| Body con `id`, `userId`, `username`, `toiletId` y `createdAt` falsificados | Valores persistidos originales conservados |
-| GET tras editar | Los 11 campos editables coinciden con el PUT, incluidos booleanos en false |
-| Puntos y logros tras duplicado y PUT | 40 puntos, logros sin cambios |
-| Media y tier | 5.0/DIAMOND → 1.0/BRONZE |
-| PUT por un segundo USER registrado | 403, detalle seguro |
-| PUT por ADMIN sobre reseña ajena | 403 |
-| PUT sin autenticación | 403 |
-| PUT de reseña inexistente | 404 |
-| PUT con estrellas inválidas | 400, sin modificar la reseña |
-| Refresh con JWT válido y cookie | 204 |
-
-La comparación de `createdAt` se hizo entre GET antes y después del PUT: PostgreSQL almacena microsegundos, mientras que el POST inicial puede responder con nanosegundos. Esa normalización de persistencia no es una modificación causada por editar.
-
-## Frontend en Chromium real
-
-Vite en 127.0.0.1:25173, con proxy hacia el backend aislado. Playwright y Chromium se instalaron solo en `/tmp`; no se añadieron dependencias al frontend. Se ejecutó el frontend real con los servicios reales, sin simular respuestas de reseñas salvo la prueba explícita de error 500.
-
-Comprobado:
-
-- Login mediante el formulario de la aplicación.
-- `Editar mi reseña`, precarga de la reseña y descarte de cambios sin guardar al cerrar/reabrir.
-- Acción `Editar` solo en la tarjeta propia, entre tarjetas propias y ajenas.
-- Cambio de baño de edición a creación: valores por defecto restaurados.
-- Creación, toast con puntos y actualización del perfil.
-- Edición de comentario, estrellas y bancos; GET confirma los cambios y no aumenta los puntos.
-- Carrera reproducida: formulario de creación abierto, reseña creada por una segunda petición y envío del formulario original. El backend devuelve un 409 real; el frontend detecta `response.data.type`, muestra el toast y precarga el mismo formulario en edición. Se guarda después por PUT correctamente.
-- Precarga de los siete booleanos, comentario y puntuaciones tras el duplicado, inspeccionada también en captura.
-- Error 500 simulado solo para PUT: toast comprensible, sin detalle interno, conserva el borrador y permite continuar.
-- Sin `alert`, errores JavaScript ni bucles de renderizado durante el flujo. Sin nuevas peticiones API durante el intervalo de reposo observado.
-- Capturas inspeccionadas en escritorio (1280×1000) y modal móvil (390×844); botón de guardar accesible mediante scroll.
-
-Traza real después de editar: PUT de reseña y un GET de cada recurso: reseñas del baño, detalle del baño, mapa y reseñas del usuario. No hay GET de `/users/me` ni de imágenes. Crear añade además el GET de `/users/me`.
-
-Las teselas externas de OpenStreetMap se bloquearon en el navegador de pruebas para no depender de servicios externos. Se comprobaron los marcadores, la ficha y el formulario; no se validó la descarga/renderizado del mapa base.
-
-## Advertencia sobre los scripts SQL existentes
-
-`01-auth.sql` NO es una migración incremental. `TRUNCATE permissions, roles, role_hierarchy, role_permissions CASCADE` elimina todos esos registros y los recrea con los valores de semilla. El CASCADE también vacía `user_roles` por su clave foránea, dejando sin asignaciones de rol a los usuarios si se ejecuta ese archivo aisladamente.
-
-Se comprobó en la base de pruebas dentro de una transacción con ROLLBACK: usuarios 3 → 3; asignaciones `user_roles` 3 → 0; reseñas 6 → 6. El ROLLBACK restauró todo.
-
-Además, `spring.sql.init.mode=always` y `spring.sql.init.data-locations` ejecutan los cuatro scripts al arrancar. `02-users.sql`, `03-achievements.sql` y `04-toilets.sql` también contienen TRUNCATE CASCADE y reinicializan usuarios, logros, baños, reseñas e imágenes y sus relaciones. Reiniciar con esa configuración sobre datos persistentes puede borrarlos. No se ha cambiado el sistema de migraciones ni los TRUNCATE en esta validación.
-
-## Verificaciones finales
-
-- `./gradlew test bootJar --console=plain`: correcto; 12 pruebas, 0 fallos, 0 errores, 0 omitidas. Se genera el JAR.
-- `npm run build`: correcto, incluido `tsc -b`. Vite avisa de un bundle de aproximadamente 511 kB.
-- `npm run lint`: exit 0, sin errores; dos avisos anteriores en `ProfileSheet.tsx` (import no usado y setState en efecto).
-- `git diff --check -- . ':!repomix-output.xml'`: correcto.
-
-## Limitaciones y problemas previos fuera del alcance
-
-- El refresh solo con cookie, sin JWT, devuelve 403 por `@PreAuthorize("isAuthenticated()")` en `AuthenticationController.refresh`. La recuperación silenciosa del frontend usa precisamente cookie sin JWT. No se ha modificado ese contrato; se verificó tanto el fallo previo como el éxito con JWT y cookie.
-- La consulta inicial a `/toilets/month` omite `city`, que el backend exige, y devuelve 400; `getToiletOfMonth` lo transforma en null. No se modifica esta funcionalidad ajena. El guardado de reseñas ya no repite esa consulta cuando no hay datos.
-- Por inspección, la consulta de mapa no tiene la sesión en su key ni se invalida en el login, por lo que una respuesta previa sin autenticar puede quedar hasta cambiar los límites. La prueba movió el mapa tras el login; no verifica la recuperación automática de esa consulta sin moverlo. Ese código previo no se modificó en esta fase.
-- No se han probado otros navegadores, dispositivos móviles físicos, expiración natural del JWT, carga ni POST simultáneos dentro de la misma ventana de transacción. La carrera probada fue crear desde otra petición antes del POST del formulario.
-</file>
-
-<file path="frontend/src/api/endpoints.ts">
-import { api } from './axios';
-import {
-  Toilet,
-  Review,
-  ToiletImage,
-  Achievement,
-  User,
-  PageResponse,
-  CreateToiletRequest,
-  CreateReviewRequest,
-} from '../types';
-
-export const authApi = {
-  login: async (credentials: { username?: string; email?: string; password: string }) => {
-    const res = await api.post('/auth/login', credentials);
-    return res;
-  },
-  register: async (data: { username: string; email: string; password: string }) => {
-    const res = await api.post('/auth/register', data);
-    return res.data;
-  },
-  refresh: async () => {
-    const res = await api.post('/auth/refresh');
-    return res;
-  },
-  logout: async () => {
-    const res = await api.post('/auth/logout');
-    return res.data;
-  },
-  getMe: async (): Promise<User> => {
-    const res = await api.get('/users/me');
-    return res.data;
-  },
-};
-
-export const toiletsApi = {
-  getMapToilets: async (bounds: {
-    minLat: number;
-    maxLat: number;
-    minLng: number;
-    maxLng: number;
-  }): Promise<Toilet[]> => {
-    const res = await api.get('/toilets/map', { params: bounds });
-    return res.data;
-  },
-  getToilet: async (id: string): Promise<Toilet> => {
-    const res = await api.get(`/toilets/${id}`);
-    return res.data;
-  },
-  createToilet: async (data: CreateToiletRequest): Promise<Toilet> => {
-    const res = await api.post('/toilets', {
-      latitude: data.latitude,
-      longitude: data.longitude,
-      city: data.city,
-      id: null,
-      tier: null,
-      averageStars: null,
-      creatorId: null,
-      hasGoldenCrown: false,
-      createdAt: null,
-    });
-    return res.data;
-  },
-  getToiletOfMonth: async (city?: string): Promise<Toilet | null> => {
-    try {
-      const res = await api.get('/toilets/month', { params: city ? { city } : {} });
-      return res.data;
-    } catch {
-      return null;
-    }
-  },
-};
-
-export const reviewsApi = {
-  getReviews: async (toiletId: string, page = 0, size = 10): Promise<PageResponse<Review>> => {
-    const res = await api.get(`/toilets/${toiletId}/reviews`, { params: { page, size } });
-    return res.data;
-  },
-  createReview: async (toiletId: string, data: CreateReviewRequest): Promise<Review> => {
-    const res = await api.post(`/toilets/${toiletId}/reviews`, data);
-    return res.data;
-  },
-  updateReview: async (reviewId: string, data: CreateReviewRequest): Promise<Review> => {
-    const res = await api.put(`/reviews/${reviewId}`, data);
-    return res.data;
-  },
-  getUserReviews: async (userId: string): Promise<Review[]> => {
-    const res = await api.get(`/users/${userId}/reviews`);
-    return res.data;
-  },
-};
-
-export const imagesApi = {
-  getImages: async (toiletId: string): Promise<ToiletImage[]> => {
-    const res = await api.get(`/toilets/${toiletId}/images`);
-    return res.data;
-  },
-  uploadImage: async (toiletId: string, file: File): Promise<ToiletImage> => {
-    const formData = new FormData();
-    formData.append('file', file);
-    const res = await api.post(`/toilets/${toiletId}/images`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    return res.data;
-  },
-};
-
-export const usersApi = {
-  getUserAchievements: async (userId: string): Promise<import('../types').UserAchievement[]> => {
-    const res = await api.get(`/users/${userId}/achievements`);
-    return res.data;
-  },
-  getAllAchievements: async (): Promise<Achievement[]> => {
-    const res = await api.get('/achievements');
-    return res.data;
-  },
-};
-</file>
-
-<file path="frontend/src/components/review/ReviewModal.tsx">
-import React, { useState } from 'react';
-import { CreateReviewRequest, Review } from '../../types';
-import { X, Star, Layers, Accessibility, Eye, Wind, Droplets, Baby, Armchair } from 'lucide-react';
-
-interface ReviewModalProps {
-  toiletId: string;
-  isOpen: boolean;
-  initialReview?: Review;
-  onClose: () => void;
-  onSubmit: (data: CreateReviewRequest) => void;
-  isSubmitting: boolean;
-}
-
-// Unmount the form on close and remount on identity/mode changes to reset every field.
-export const ReviewModal: React.FC<ReviewModalProps> = (props) => {
-  if (!props.isOpen) return null;
-  return <ReviewForm key={`${props.toiletId}:${props.initialReview?.id ?? 'new'}`} {...props} />;
-};
-
-const ReviewForm: React.FC<ReviewModalProps> = ({
-  onClose,
-  onSubmit,
-  isSubmitting,
-  initialReview,
-}) => {
-  const [stars, setStars] = useState(initialReview?.stars ?? 5);
-  const [opinionText, setOpinionText] = useState(initialReview?.opinionText ?? '');
-  const [hasPaper, setHasPaper] = useState(initialReview?.hasPaper ?? true);
-  const [isAccessible, setIsAccessible] = useState(initialReview?.isAccessible ?? false);
-  const [smellScore, setSmellScore] = useState(initialReview?.smellScore ?? 4);
-  const [cleanScore, setCleanScore] = useState(initialReview?.cleanScore ?? 4);
-  const [hasMirror, setHasMirror] = useState(initialReview?.hasMirror ?? true);
-  const [hasDryer, setHasDryer] = useState(initialReview?.hasDryer ?? false);
-  const [hasShowers, setHasShowers] = useState(initialReview?.hasShowers ?? false);
-  const [hasDiaperTable, setHasDiaperTable] = useState(initialReview?.hasDiaperTable ?? false);
-  const [hasBenches, setHasBenches] = useState(initialReview?.hasBenches ?? false);
-
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSubmitting) return;
-    onSubmit({
-      stars,
-      opinionText,
-      hasPaper,
-      isAccessible,
-      smellScore,
-      cleanScore,
-      hasMirror,
-      hasDryer,
-      hasShowers,
-      hasDiaperTable,
-      hasBenches,
-    });
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-zinc-100 flex flex-col">
-        {/* Header */}
-        <div className="px-6 py-4 flex items-center justify-between border-b border-zinc-100 sticky top-0 bg-white/95 backdrop-blur-md z-10">
-          <div>
-            <h3 className="text-base font-bold text-zinc-900 tracking-tight">
-              {initialReview ? 'Editar reseña' : 'Valorar baño'}
-            </h3>
-            <p className="text-xs text-zinc-500 font-normal">Comparte tu experiencia para ayudar a otros usuarios</p>
-          </div>
-          <button
-            onClick={onClose}
-            disabled={isSubmitting}
-            className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-500 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {/* Star selector */}
-          <div className="flex flex-col items-center justify-center py-2 space-y-1.5">
-            <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
-              Puntuación general
-            </span>
-            <div className="flex items-center gap-1.5">
-              {[1, 2, 3, 4, 5].map((s) => (
-                <button
-                  type="button"
-                  key={s}
-                  onClick={() => setStars(s)}
-                  className="p-1 hover:scale-110 active:scale-95 transition-transform cursor-pointer"
-                >
-                  <Star
-                    className={`w-7 h-7 transition-colors ${
-                      s <= stars
-                        ? 'fill-amber-400 text-amber-400'
-                        : 'text-zinc-200 fill-zinc-200'
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Comment */}
-          <div>
-            <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-              Comentario u observaciones (opcional)
-            </label>
-            <textarea
-              rows={3}
-              value={opinionText}
-              onChange={(e) => setOpinionText(e.target.value)}
-              placeholder="Estado general, accesos, mantenimiento..."
-              className="w-full text-xs rounded-xl border border-zinc-200 p-3 text-zinc-800 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-900 focus:border-zinc-900 transition-all resize-none"
-            />
-          </div>
-
-          {/* Segmented Score Pills: Clean & Smell */}
-          <div className="space-y-3 bg-zinc-50/70 p-3.5 rounded-2xl border border-zinc-100">
-            <div>
-              <div className="flex justify-between items-center mb-1.5 text-xs">
-                <span className="font-medium text-zinc-700">Nivel de limpieza</span>
-                <span className="text-zinc-500 font-semibold">{cleanScore}/5</span>
-              </div>
-              <div className="grid grid-cols-5 gap-1.5 bg-zinc-200/50 p-1 rounded-xl">
-                {[1, 2, 3, 4, 5].map((val) => (
-                  <button
-                    type="button"
-                    key={val}
-                    onClick={() => setCleanScore(val)}
-                    className={`py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                      cleanScore === val
-                        ? 'bg-zinc-900 text-white shadow-xs'
-                        : 'text-zinc-600 hover:text-zinc-900'
-                    }`}
-                  >
-                    {val}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between items-center mb-1.5 text-xs">
-                <span className="font-medium text-zinc-700">Olor percibido</span>
-                <span className="text-zinc-500 font-semibold">{smellScore}/5</span>
-              </div>
-              <div className="grid grid-cols-5 gap-1.5 bg-zinc-200/50 p-1 rounded-xl">
-                {[1, 2, 3, 4, 5].map((val) => (
-                  <button
-                    type="button"
-                    key={val}
-                    onClick={() => setSmellScore(val)}
-                    className={`py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                      smellScore === val
-                        ? 'bg-zinc-900 text-white shadow-xs'
-                        : 'text-zinc-600 hover:text-zinc-900'
-                    }`}
-                  >
-                    {val}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Toggle buttons for features */}
-          <div>
-            <span className="block text-xs font-medium text-zinc-700 mb-2">
-              Servicios observados
-            </span>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <ToggleChip
-                label="Papel higiénico"
-                checked={hasPaper}
-                onChange={() => setHasPaper(!hasPaper)}
-                icon={<Layers className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Accesible"
-                checked={isAccessible}
-                onChange={() => setIsAccessible(!isAccessible)}
-                icon={<Accessibility className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Espejo"
-                checked={hasMirror}
-                onChange={() => setHasMirror(!hasMirror)}
-                icon={<Eye className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Secador"
-                checked={hasDryer}
-                onChange={() => setHasDryer(!hasDryer)}
-                icon={<Wind className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Cambiador"
-                checked={hasDiaperTable}
-                onChange={() => setHasDiaperTable(!hasDiaperTable)}
-                icon={<Baby className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Bancos"
-                checked={hasBenches}
-                onChange={() => setHasBenches(!hasBenches)}
-                icon={<Armchair className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Duchas"
-                checked={hasShowers}
-                onChange={() => setHasShowers(!hasShowers)}
-                icon={<Droplets className="w-3.5 h-3.5" />}
-              />
-            </div>
-          </div>
-
-          {/* Submit action */}
-          <div className="pt-2">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="w-full bg-zinc-900 hover:bg-black active:scale-[0.98] text-white py-3 rounded-2xl font-medium text-xs shadow-md transition-all cursor-pointer disabled:opacity-50"
-            >
-              {isSubmitting ? (initialReview ? 'Guardando...' : 'Publicando...') : (initialReview ? 'Guardar cambios' : 'Publicar valoración')}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-};
-
-function ToggleChip({
-  label,
-  checked,
-  onChange,
-  icon,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: () => void;
-  icon: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onChange}
-      className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-medium transition-all text-left cursor-pointer ${
-        checked
-          ? 'bg-zinc-900 text-white border-zinc-900 shadow-xs'
-          : 'bg-zinc-50 border-zinc-200/80 text-zinc-600 hover:border-zinc-300'
-      }`}
-    >
-      <span className={checked ? 'text-zinc-300' : 'text-zinc-400'}>{icon}</span>
-      <span className="truncate">{label}</span>
-    </button>
-  );
-}
-</file>
-
-<file path="frontend/src/components/toilet/ToiletSheet.tsx">
-import React, { useState } from 'react';
-import {
-  Toilet,
-  Review,
-  ToiletImage,
-} from '../../types';
-import {
-  X,
-  Star,
-  MessageSquarePlus,
-  Check,
-  MapPin,
-  Calendar,
-  Layers,
-  Droplets,
-  Wind,
-  Accessibility,
-  Eye,
-  Baby,
-  Smile,
-  Crown,
-  Plus,
-} from 'lucide-react';
-import { getTierBadgeClasses } from '../../lib/utils';
-
-interface ToiletSheetProps {
-  toilet: Toilet | null;
-  reviews: Review[];
-  currentUserId?: string;
-  currentUserReview?: Review;
-  isOpeningReview: boolean;
-  onEditReview: (review: Review) => void;
-  images: ToiletImage[];
-  isLoadingReviews: boolean;
-  isLoadingImages: boolean;
-  onClose: () => void;
-  onOpenReviewModal: () => void;
-  onUploadImage: (file: File) => void;
-  isUploadingImage: boolean;
-}
-
-export const ToiletSheet: React.FC<ToiletSheetProps> = ({
-  toilet,
-  reviews,
-  currentUserId,
-  currentUserReview,
-  isOpeningReview,
-  onEditReview,
-  images,
-  isLoadingReviews,
-  isLoadingImages,
-  onClose,
-  onOpenReviewModal,
-  onUploadImage,
-  isUploadingImage,
-}) => {
-  const [activeTab, setActiveTab] = useState<'info' | 'reviews' | 'photos'>('info');
-
-  if (!toilet) return null;
-
-  const latestReview = reviews[0];
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      onUploadImage(e.target.files[0]);
-    }
-  };
-
-  return (
-    <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col justify-end max-w-2xl mx-auto pointer-events-none transition-all duration-300">
-      <div className="bg-white/95 backdrop-blur-2xl rounded-t-3xl shadow-[0_-12px_48px_rgba(0,0,0,0.12)] border-t border-black/5 pointer-events-auto max-h-[85vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-300">
-        {/* Grab Handle */}
-        <div className="w-full flex justify-center pt-3 pb-1 cursor-grab">
-          <div className="w-9 h-1 bg-zinc-300 rounded-full" />
-        </div>
-
-        {/* Header */}
-        <div className="px-6 py-3.5 flex items-start justify-between border-b border-zinc-100">
-          <div>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className={`text-[11px] px-2.5 py-0.5 rounded-full border ${getTierBadgeClasses(toilet.tier)}`}>
-                {toilet.tier}
-              </span>
-              {toilet.hasGoldenCrown && (
-                <span className="flex items-center gap-1 text-[11px] bg-amber-50 text-amber-800 font-medium px-2.5 py-0.5 rounded-full border border-amber-200">
-                  <Crown className="w-3 h-3 fill-amber-500 text-amber-500" />
-                  Baño del Mes
-                </span>
-              )}
-            </div>
-            <h2 className="text-xl font-bold tracking-tight text-zinc-900">
-              Baño Público en {toilet.city}
-            </h2>
-            <p className="text-xs text-zinc-500 flex items-center gap-1 mt-0.5 font-normal">
-              <MapPin className="w-3.5 h-3.5 text-zinc-400" />
-              {toilet.latitude.toFixed(4)}, {toilet.longitude.toFixed(4)}
-            </p>
-          </div>
-
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-500 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Rating Score Banner */}
-        <div className="px-6 py-3 bg-zinc-50/70 flex items-center justify-between border-b border-zinc-100">
-          <div className="flex items-center gap-3">
-            <div className="flex items-baseline gap-1">
-              <span className="text-2xl font-bold text-zinc-900 tracking-tight">
-                {toilet.averageStars > 0 ? toilet.averageStars.toFixed(1) : '—'}
-              </span>
-              <span className="text-xs text-zinc-400 font-normal">/ 5.0</span>
-            </div>
-            <div className="flex items-center gap-0.5">
-              {[1, 2, 3, 4, 5].map((i) => (
-                <Star
-                  key={i}
-                  className={`w-3.5 h-3.5 ${
-                    i <= Math.round(toilet.averageStars)
-                      ? 'fill-amber-400 text-amber-400'
-                      : 'text-zinc-200 fill-zinc-200'
-                  }`}
-                />
-              ))}
-            </div>
-            <span className="text-xs text-zinc-500 font-normal">
-              ({reviews.length} {reviews.length === 1 ? 'opinión' : 'opiniones'})
-            </span>
-          </div>
-
-          <button
-            onClick={onOpenReviewModal}
-            disabled={isOpeningReview}
-            className="flex items-center gap-1.5 bg-zinc-900 hover:bg-black active:scale-95 text-white text-xs font-medium px-3.5 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
-          >
-            <MessageSquarePlus className="w-3.5 h-3.5" />
-            {isOpeningReview ? 'Cargando...' : currentUserReview ? 'Editar mi reseña' : 'Valorar'}
-          </button>
-        </div>
-
-        {/* Segmented Control (iOS style tabs) */}
-        <div className="px-6 pt-3 pb-2 bg-white">
-          <div className="bg-zinc-100/80 p-1 rounded-xl flex items-center gap-1 text-xs font-medium">
-            <button
-              onClick={() => setActiveTab('info')}
-              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
-                activeTab === 'info'
-                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              Servicios
-            </button>
-            <button
-              onClick={() => setActiveTab('reviews')}
-              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
-                activeTab === 'reviews'
-                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              Opiniones ({reviews.length})
-            </button>
-            <button
-              onClick={() => setActiveTab('photos')}
-              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
-                activeTab === 'photos'
-                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              Fotos ({images.length})
-            </button>
-          </div>
-        </div>
-
-        {/* Scrollable Content Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
-          {/* TAB: INFO / FEATURES */}
-          {activeTab === 'info' && (
-            <div className="space-y-5">
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">
-                  Equipamiento disponible
-                </h3>
-
-                {latestReview ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    <FeatureBadge
-                      label="Papel higiénico"
-                      active={latestReview.hasPaper}
-                      icon={<Layers className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Accesible"
-                      active={latestReview.isAccessible}
-                      icon={<Accessibility className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Espejo"
-                      active={latestReview.hasMirror}
-                      icon={<Eye className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Secador"
-                      active={latestReview.hasDryer}
-                      icon={<Wind className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Duchas"
-                      active={latestReview.hasShowers}
-                      icon={<Droplets className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Cambiador"
-                      active={latestReview.hasDiaperTable}
-                      icon={<Baby className="w-4 h-4" />}
-                    />
-                  </div>
-                ) : (
-                  <div className="bg-zinc-50 rounded-2xl p-4 text-center text-xs text-zinc-500 border border-zinc-100">
-                    Aún no hay características reportadas. ¡Sé el primero en valorarlo!
-                  </div>
-                )}
-              </div>
-
-              {/* Cleaning and smell score cards */}
-              {latestReview && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-zinc-50 p-3.5 rounded-2xl border border-zinc-100">
-                    <div className="flex items-center justify-between text-xs mb-2">
-                      <span className="font-medium text-zinc-700 flex items-center gap-1.5">
-                        <Smile className="w-3.5 h-3.5 text-zinc-500" /> Limpieza
-                      </span>
-                      <span className="font-semibold text-zinc-900">{latestReview.cleanScore}/5</span>
-                    </div>
-                    <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-zinc-900 h-full rounded-full transition-all"
-                        style={{ width: `${(latestReview.cleanScore / 5) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="bg-zinc-50 p-3.5 rounded-2xl border border-zinc-100">
-                    <div className="flex items-center justify-between text-xs mb-2">
-                      <span className="font-medium text-zinc-700 flex items-center gap-1.5">
-                        <Wind className="w-3.5 h-3.5 text-zinc-500" /> Olor
-                      </span>
-                      <span className="font-semibold text-zinc-900">{latestReview.smellScore}/5</span>
-                    </div>
-                    <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-zinc-900 h-full rounded-full transition-all"
-                        style={{ width: `${(latestReview.smellScore / 5) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB: REVIEWS */}
-          {activeTab === 'reviews' && (
-            <div className="space-y-3">
-              {isLoadingReviews ? (
-                <div className="text-center py-8 text-zinc-400 text-xs animate-pulse">
-                  Cargando opiniones...
-                </div>
-              ) : reviews.length === 0 ? (
-                <div className="text-center py-10 bg-zinc-50 rounded-2xl border border-dashed border-zinc-200">
-                  <p className="text-zinc-500 text-xs">Este baño todavía no tiene opiniones.</p>
-                  <button
-                    onClick={onOpenReviewModal}
-            disabled={isOpeningReview}
-                    className="mt-2 text-xs text-zinc-900 font-semibold hover:underline"
-                  >
-                    Escribe la primera opinión
-                  </button>
-                </div>
-              ) : (
-                reviews.map((r) => (
-                  <div key={r.id} className="bg-zinc-50/60 p-4 rounded-2xl space-y-2 border border-zinc-100">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-full bg-zinc-200 text-zinc-700 font-semibold text-xs flex items-center justify-center">
-                          {r.username ? r.username.charAt(0).toUpperCase() : 'U'}
-                        </div>
-                        <span className="text-xs font-semibold text-zinc-800">{r.username}</span>
-                      </div>
-                      <div className="flex items-center gap-0.5">
-                        {[1, 2, 3, 4, 5].map((i) => (
-                          <Star
-                            key={i}
-                            className={`w-3 h-3 ${
-                              i <= r.stars
-                                ? 'fill-amber-400 text-amber-400'
-                                : 'text-zinc-200 fill-zinc-200'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    {currentUserId && r.userId === currentUserId && (
-                      <button type="button" onClick={() => onEditReview(r)} disabled={isOpeningReview}
-                        className="text-xs font-medium text-zinc-700 hover:underline disabled:opacity-50">
-                        Editar
-                      </button>
-                    )}
-                    {r.opinionText && (
-                      <p className="text-xs text-zinc-600 leading-relaxed font-normal">{r.opinionText}</p>
-                    )}
-                    <div className="text-[10px] text-zinc-400 flex items-center gap-1 pt-1">
-                      <Calendar className="w-3 h-3" />
-                      {new Date(r.createdAt).toLocaleDateString()}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-
-          {/* TAB: PHOTOS */}
-          {activeTab === 'photos' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-2.5">
-                {/* Upload action box as first tile (iOS Photos style) */}
-                <label className="aspect-square rounded-2xl border border-dashed border-zinc-300 hover:border-zinc-500 hover:bg-zinc-50 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors text-zinc-500 hover:text-zinc-900">
-                  <div className="w-7 h-7 rounded-full bg-zinc-100 flex items-center justify-center">
-                    <Plus className="w-4 h-4" />
-                  </div>
-                  <span className="text-[11px] font-medium">
-                    {isUploadingImage ? 'Subiendo...' : 'Añadir foto'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    disabled={isUploadingImage}
-                    className="hidden"
-                  />
-                </label>
-
-                {images.map((img) => (
-                  <div
-                    key={img.id}
-                    className="aspect-square rounded-2xl overflow-hidden bg-zinc-100 border border-zinc-200/50 shadow-xs relative group"
-                  >
-                    <img
-                      src={img.imageUrl}
-                      alt="Foto de baño"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                    />
-                  </div>
-                ))}
-              </div>
-
-              {images.length === 0 && !isLoadingImages && (
-                <p className="text-center text-[11px] text-zinc-400 pt-2">
-                  No hay fotos todavía. Añade una para compartir el estado del baño (+5 pts).
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-};
-
-function FeatureBadge({
-  label,
-  active,
-  icon,
-}: {
-  label: string;
-  active: boolean;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div
-      className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-medium transition-all ${
-        active
-          ? 'bg-zinc-50 border-zinc-200 text-zinc-900'
-          : 'bg-zinc-50/40 border-transparent text-zinc-400 opacity-60'
-      }`}
-    >
-      <div className={active ? 'text-zinc-700' : 'text-zinc-400'}>{icon}</div>
-      <span className="truncate">{label}</span>
-      {active && <Check className="w-3 h-3 text-emerald-600 ml-auto" />}
-    </div>
-  );
-}
-</file>
-
-<file path="frontend/src/pages/MapPage.tsx">
-import React, { useState, useRef, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { MapView } from '../components/map/MapView';
-import { ToiletSheet } from '../components/toilet/ToiletSheet';
-import { ReviewModal } from '../components/review/ReviewModal';
-import { AuthSheet } from '../components/auth/AuthSheet';
-import { ProfileSheet } from '../components/profile/ProfileSheet';
-import { AddToiletModal } from '../components/toilet/AddToiletModal';
-import { toiletsApi, reviewsApi, imagesApi, authApi } from '../api/endpoints';
-import { useAuthStore } from '../store/authStore';
-import { isAxiosError } from 'axios';
-import { Toilet, Review, CreateReviewRequest } from '../types';
-import { Plus, User as UserIcon, Crown, Check } from 'lucide-react';
-
-export const MapPage: React.FC = () => {
-  const queryClient = useQueryClient();
-  const { user, isAuthenticated } = useAuthStore();
-
-  // Bounding box state for fetching toilets currently in view
-  const [bounds, setBounds] = useState<{
-    minLat: number;
-    maxLat: number;
-    minLng: number;
-    maxLng: number;
-  }>({
-    minLat: 42.85,
-    maxLat: 42.90,
-    minLng: -8.57,
-    maxLng: -8.51,
-  });
-
-  // Modal / UI states
-  const [selectedToilet, setSelectedToilet] = useState<Toilet | null>(null);
-  const [reviewEditor, setReviewEditor] = useState<{ toiletId: string; userId: string; review?: Review } | null>(null);
-  const [isOpeningReview, setIsOpeningReview] = useState(false);
-  const activeToiletId = useRef(selectedToilet?.id);
-
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [isAddingToilet, setIsAddingToilet] = useState(false);
-  const [pendingCoords, setPendingCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
-  const selectToilet = (toilet: Toilet | null) => {
-    activeToiletId.current = toilet?.id;
-    setReviewEditor(null);
-    setSelectedToilet(toilet);
-  };
-
-  const showToast = (msg: string) => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToastMessage(msg);
-    toastTimer.current = setTimeout(() => setToastMessage(null), 5000);
-  };
-
-  // 1. Fetch toilets within map bounds
-  const { data: toilets = [] } = useQuery({
-    queryKey: ['toilets', 'map', bounds],
-    queryFn: () => toiletsApi.getMapToilets(bounds),
-    staleTime: 1000 * 30, // 30 seconds
-  });
-
-  // 2. Fetch Toilet of the Month for banner / highlight
-  const { data: toiletOfTheMonth } = useQuery({
-    queryKey: ['toilets', 'month'],
-    queryFn: () => toiletsApi.getToiletOfMonth(),
-    staleTime: 1000 * 60 * 10,
-  });
-
-  // 3. Fetch reviews for selected toilet
-  const { data: reviewsData, isLoading: isLoadingReviews } = useQuery({
-    queryKey: ['toilets', selectedToilet?.id, 'reviews'],
-    queryFn: () =>
-      selectedToilet ? reviewsApi.getReviews(selectedToilet.id) : null,
-    enabled: !!selectedToilet,
-  });
-
-  // 4. Fetch images for selected toilet
-  const { data: images = [], isLoading: isLoadingImages } = useQuery({
-    queryKey: ['toilets', selectedToilet?.id, 'images'],
-    queryFn: () =>
-      selectedToilet ? imagesApi.getImages(selectedToilet.id) : [],
-    enabled: !!selectedToilet,
-  });
-
-  const { data: toiletDetail } = useQuery({
-    queryKey: ['toilets', selectedToilet?.id, 'detail'],
-    queryFn: () => toiletsApi.getToilet(selectedToilet!.id),
-    enabled: !!selectedToilet && isAuthenticated,
-  });
-
-  const { data: userReviews = [] } = useQuery({
-    queryKey: ['users', user?.uuid, 'reviews'],
-    queryFn: () => reviewsApi.getUserReviews(user!.uuid),
-    enabled: isAuthenticated && !!user?.uuid,
-  });
-  const currentUserReview = isAuthenticated
-    ? userReviews.find((review) => review.toiletId === selectedToilet?.id)
-      ?? reviewsData?.content.find((review) => review.userId === user?.uuid)
-    : undefined;
-
-  const fetchUserReviews = (userId: string) => queryClient.fetchQuery({
-    queryKey: ['users', userId, 'reviews'],
-    queryFn: () => reviewsApi.getUserReviews(userId),
-    staleTime: 0,
-  });
-
-  const openReview = async (knownReview?: Review) => {
-    if (!isAuthenticated || !user) { setIsAuthOpen(true); return; }
-    if (!selectedToilet || isOpeningReview) return;
-    const toiletId = selectedToilet.id;
-    const userId = user.uuid;
-    setIsOpeningReview(true);
-    try {
-      const existing = knownReview ?? (await fetchUserReviews(userId)).find((r) => r.toiletId === toiletId);
-      if (activeToiletId.current === toiletId && useAuthStore.getState().user?.uuid === userId) {
-        setReviewEditor({ toiletId, userId, review: existing });
-      }
-    } catch {
-      showToast('No hemos podido cargar tu reseña. Vuelve a intentarlo.');
-    } finally {
-      setIsOpeningReview(false);
-    }
-  };
-
-  const refreshReviewCaches = (review: Review) => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ['toilets', review.toiletId, 'reviews'] }),
-    queryClient.invalidateQueries({ queryKey: ['toilets', review.toiletId, 'detail'] }),
-    queryClient.invalidateQueries({ queryKey: ['toilets', 'map'] }),
-    queryClient.invalidateQueries({
-      queryKey: ['toilets', 'month'],
-      predicate: (query) => query.state.data != null,
-    }),
-    queryClient.invalidateQueries({ queryKey: ['users', review.userId, 'reviews'] }),
-  ]);
-
-  const showReviewError = (error: unknown) => {
-    const status = isAxiosError(error) ? error.response?.status : undefined;
-    showToast(status === 403 ? 'No tienes permiso para editar esta reseña.'
-      : status === 401 ? 'Inicia sesión de nuevo para guardar tu reseña.'
-      : status === 404 ? 'Esta reseña ya no está disponible.'
-      : status === 400 ? 'Revisa las puntuaciones antes de guardar.'
-      : 'No se ha podido guardar la reseña. Vuelve a intentarlo.');
-  };
-
-  const createReviewMutation = useMutation({
-    mutationFn: ({ toiletId, data }: { toiletId: string; userId: string; data: CreateReviewRequest }) =>
-      reviewsApi.createReview(toiletId, data),
-    onSuccess: async (review) => {
-      setReviewEditor(null);
-      showToast('🎉 ¡Reseña enviada con éxito! +10 puntos conseguidos.');
-      await refreshReviewCaches(review);
-      try {
-        const me = await authApi.getMe();
-        if (useAuthStore.getState().user?.uuid === me.uuid) useAuthStore.getState().setUser(me);
-      } catch {
-        showToast('Reseña creada. No hemos podido actualizar tus puntos en pantalla.');
-      }
-    },
-    onError: async (error, { toiletId, userId }) => {
-      if (isAxiosError(error) && error.response?.status === 409
-          && typeof error.response.data?.type === 'string'
-          && error.response.data.type.endsWith('/duplicate-review')) {
-        showToast('Ya habías valorado este baño. Puedes editar tu reseña.');
-        try {
-          const existing = (await fetchUserReviews(userId)).find((r) => r.toiletId === toiletId);
-          if (existing && activeToiletId.current === toiletId && useAuthStore.getState().user?.uuid === userId) {
-            setReviewEditor({ toiletId, userId, review: existing });
-          } else if (!existing) {
-            showToast('Tu reseña ya existe, pero no hemos podido cargarla. Inténtalo de nuevo.');
-          }
-        } catch {
-          showToast('Tu reseña ya existe. No hemos podido cargarla; vuelve a intentarlo.');
-        }
-        return;
-      }
-      showReviewError(error);
-    },
-  });
-
-  const updateReviewMutation = useMutation({
-    mutationFn: ({ reviewId, data }: { reviewId: string; data: CreateReviewRequest }) =>
-      reviewsApi.updateReview(reviewId, data),
-    onSuccess: async (review) => {
-      setReviewEditor(null);
-      showToast('Reseña actualizada correctamente');
-      await refreshReviewCaches(review);
-    },
-    onError: showReviewError,
-  });
-
-  // Image upload mutation
-  const uploadImageMutation = useMutation({
-    mutationFn: (file: File) => imagesApi.uploadImage(selectedToilet!.id, file),
-    onSuccess: async () => {
-      showToast('📸 ¡Imagen subida! +5 puntos conseguidos.');
-      queryClient.invalidateQueries({ queryKey: ['toilets', selectedToilet?.id, 'images'] });
-      if (isAuthenticated) {
-        const me = await authApi.getMe();
-        useAuthStore.getState().setUser(me);
-      }
-    },
-    onError: () => {
-      showToast('No se ha podido subir la imagen. Comprueba tu conexión y vuelve a intentarlo.');
-    },
-  });
-
-  const handleMapClick = (lat: number, lng: number) => {
-    if (isAddingToilet) {
-      setPendingCoords({ lat, lng });
-      setIsAddingToilet(false);
-    }
-  };
-
-  return (
-    <div className="relative w-screen h-screen overflow-hidden bg-zinc-100 select-none">
-      {/* MAP BACKGROUND */}
-      <MapView
-        toilets={toilets}
-        selectedToiletId={selectedToilet?.id || null}
-        onSelectToilet={selectToilet}
-        onBoundsChange={setBounds}
-        onMapClick={handleMapClick}
-        isAddingToilet={isAddingToilet}
-      />
-
-      {/* TOP RIGHT PROFILE / LOGIN BUTTON (Apple style) */}
-      <div className="absolute top-4 right-4 z-20 pointer-events-auto">
-        {isAuthenticated && user ? (
-          <div className="bg-white/90 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 p-1.5 flex items-center">
-            <button
-              onClick={() => setIsProfileOpen(true)}
-              className="flex items-center gap-2 py-1 px-2.5 rounded-xl hover:bg-zinc-100 transition-colors cursor-pointer"
-            >
-              <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center">
-                {user.username.charAt(0).toUpperCase()}
-              </div>
-              <span className="text-xs font-semibold text-zinc-800">
-                Lvl {user.level}
-              </span>
-            </button>
-          </div>
-        ) : (
-          <button
-            onClick={() => setIsAuthOpen(true)}
-            className="flex items-center gap-2 py-2.5 px-4 bg-white/90 hover:bg-white active:scale-95 text-zinc-800 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 text-xs font-semibold transition-all cursor-pointer group"
-          >
-            <div className="w-6 h-6 rounded-full bg-zinc-100 group-hover:bg-blue-50 text-zinc-500 group-hover:text-[#007aff] flex items-center justify-center transition-colors">
-              <UserIcon className="w-3.5 h-3.5" />
-            </div>
-            <span>Entrar</span>
-          </button>
-        )}
-      </div>
-
-      {/* TOILET OF THE MONTH PILL (Apple style) */}
-      {toiletOfTheMonth && (
-        <div className="absolute top-4 left-4 z-20">
-          <button
-            onClick={() => selectToilet(toiletOfTheMonth)}
-            className="flex items-center gap-2 py-2 px-3.5 bg-white/90 hover:bg-white active:scale-95 text-zinc-900 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 text-xs font-semibold transition-all cursor-pointer group"
-          >
-            <div className="w-5 h-5 rounded-full bg-amber-50 border border-amber-200/60 flex items-center justify-center text-amber-600">
-              <Crown className="w-3 h-3 fill-amber-500 text-amber-500" />
-            </div>
-            <span>Baño del Mes · {toiletOfTheMonth.city}</span>
-          </button>
-        </div>
-      )}
-
-      {/* FLOATING ACTION BUTTON (Add Toilet) */}
-      <div className="absolute bottom-6 left-6 z-20">
-        <button
-          onClick={() => {
-            if (!isAuthenticated) {
-              setIsAuthOpen(true);
-            } else {
-              setIsAddingToilet(!isAddingToilet);
-            }
-          }}
-          className={`flex items-center gap-2.5 px-4.5 py-3 rounded-2xl shadow-xl font-medium text-xs transition-all active:scale-95 cursor-pointer border ${
-            isAddingToilet
-              ? 'bg-zinc-900 text-white border-zinc-800'
-              : 'bg-white/95 backdrop-blur-xl text-zinc-900 border-black/5 hover:bg-white'
-          }`}
-        >
-          <Plus className={`w-4 h-4 ${isAddingToilet ? 'rotate-45 text-zinc-400' : 'text-zinc-600'} transition-transform`} />
-          <span>{isAddingToilet ? 'Cancelar colocación' : 'Añadir Baño'}</span>
-        </button>
-      </div>
-
-      {/* TOAST FEEDBACK NOTIFICATION */}
-      {toastMessage && (
-        <div role="status" aria-live="polite" className="absolute bottom-6 right-6 z-[60] bg-zinc-900/95 text-white backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-2xl text-xs font-medium animate-in fade-in slide-in-from-bottom duration-200 flex items-center gap-2 border border-white/10">
-          <Check className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
-      {/* BOTTOM SHEET DETAIL */}
-      <ToiletSheet
-        toilet={toiletDetail ?? selectedToilet}
-        currentUserId={isAuthenticated ? user?.uuid : undefined}
-        currentUserReview={currentUserReview}
-        isOpeningReview={isOpeningReview}
-        onEditReview={(review) => { void openReview(review); }}
-        reviews={reviewsData?.content || []}
-        images={images}
-        isLoadingReviews={isLoadingReviews}
-        isLoadingImages={isLoadingImages}
-        onClose={() => selectToilet(null)}
-        onOpenReviewModal={() => { void openReview(currentUserReview); }}
-        onUploadImage={(file) => {
-          if (!isAuthenticated) {
-            setIsAuthOpen(true);
-          } else {
-            uploadImageMutation.mutate(file);
-          }
-        }}
-        isUploadingImage={uploadImageMutation.isPending}
-      />
-
-      {/* REVIEW MODAL */}
-      {reviewEditor && selectedToilet?.id === reviewEditor.toiletId && user?.uuid === reviewEditor.userId && (
-        <ReviewModal
-          toiletId={reviewEditor.toiletId}
-          initialReview={reviewEditor.review}
-          isOpen={true}
-          onClose={() => setReviewEditor(null)}
-          onSubmit={(data) => {
-            if (reviewEditor.review) {
-              updateReviewMutation.mutate({ reviewId: reviewEditor.review.id, data });
-            } else {
-              createReviewMutation.mutate({ toiletId: reviewEditor.toiletId, userId: reviewEditor.userId, data });
-            }
-          }}
-          isSubmitting={createReviewMutation.isPending || updateReviewMutation.isPending}
-        />
-      )}
-
-      {/* AUTH SHEET */}
-      <AuthSheet
-        isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
-        onSuccess={() => {
-          showToast('Sesión iniciada correctamente');
-        }}
-      />
-
-      {/* USER PROFILE MODAL */}
-      <ProfileSheet
-        isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
-      />
-
-      {/* ADD TOILET COORDINATES MODAL */}
-      <AddToiletModal
-        isOpen={!!pendingCoords}
-        coords={pendingCoords}
-        onClose={() => setPendingCoords(null)}
-        onSuccess={(newToilet) => {
-          showToast('Baño creado con éxito en el mapa');
-          queryClient.invalidateQueries({ queryKey: ['toilets', 'map'] });
-          selectToilet(newToilet);
-        }}
-      />
-    </div>
-  );
-};
-</file>
-
-<file path="src/main/java/gal/usc/etse/es/shitRun/configuration/SecurityConfiguration.java">
-package gal.usc.etse.es.shitRun.configuration;
-
-import gal.usc.etse.es.shitRun.filter.JWTFilter;
-import gal.usc.etse.es.shitRun.service.AuthenticationService;
-import lombok.RequiredArgsConstructor;
-import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
-import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
-
-@Configuration
-@EnableMethodSecurity()
-@RequiredArgsConstructor
-public class SecurityConfiguration {
-    private final JWTFilter jwtFilter;
-    private final AuthenticationService authenticationService;
-
-    @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
-        return http.authorizeHttpRequests(authorize ->
-                        authorize.requestMatchers("/auth/**").permitAll()
-                                .requestMatchers("/docs/**").permitAll()
-                                .requestMatchers("/images/**").permitAll()
-                                .requestMatchers(org.springframework.http.HttpMethod.GET, "/toilets/**").permitAll()
-                                .requestMatchers(org.springframework.http.HttpMethod.GET, "/achievements").permitAll()
-                                .anyRequest().authenticated()
-
-                )
-                .csrf(AbstractHttpConfigurer::disable)
-                .addFilterAfter(jwtFilter, BasicAuthenticationFilter.class)
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .build();
-    }
-
-    @Bean
-    @DependsOnDatabaseInitialization
-    public RoleHierarchy roleHierarchy() {
-        return authenticationService.loadRoleHierarchy();
-    }
-}
-</file>
-
-<file path="src/main/java/gal/usc/etse/es/shitRun/controller/ErrorController.java">
-package gal.usc.etse.es.shitRun.controller;
-
-import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
-import gal.usc.etse.es.shitRun.exception.DuplicateUserException;
-import gal.usc.etse.es.shitRun.exception.InvalidRefreshTokenException;
-import gal.usc.etse.es.shitRun.exception.ReviewNotFoundException;
-import gal.usc.etse.es.shitRun.exception.ToiletNotFoundException;
-import io.jsonwebtoken.JwtException;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
-import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.web.ErrorResponse;
-import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
-
-@RestControllerAdvice
-public class ErrorController extends ResponseEntityExceptionHandler {
-    @ExceptionHandler(ToiletNotFoundException.class)
-    @ResponseStatus(HttpStatus.NOT_FOUND)
-    @ApiResponse(
-            responseCode = "404",
-            content = @Content(
-                    schema = @Schema(implementation = ProblemDetail.class)
-            )
-    )
-    public ErrorResponse handle(ToiletNotFoundException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-        error.setDetail("The toilet with ID=" + ex.getId() + " cannot be found.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "toilet-not-found").build().toUri());
-        error.setTitle("Toilet not found");
-
-        return ErrorResponse.builder(ex, error).build();
-    }
-
-    @ExceptionHandler(ReviewNotFoundException.class)
-    @ResponseStatus(HttpStatus.NOT_FOUND)
-    @ApiResponse(
-            responseCode = "404",
-            content = @Content(
-                    schema = @Schema(implementation = ProblemDetail.class)
-            )
-    )
-    public ErrorResponse handle(ReviewNotFoundException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
-        error.setDetail("The review with ID=" + ex.getId() + " cannot be found.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "review-not-found").build().toUri());
-        error.setTitle("Review not found");
-
-        return ErrorResponse.builder(ex, error).build();
-    }
-
-    @ExceptionHandler(DuplicateReviewException.class)
-    @ResponseStatus(HttpStatus.CONFLICT)
-    @ApiResponse(
-            responseCode = "409",
-            content = @Content(
-                    schema = @Schema(implementation = ProblemDetail.class)
-            )
-    )
-    public ErrorResponse handle(DuplicateReviewException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.CONFLICT);
-        error.setDetail("Ya has publicado una reseña para este baño. Puedes editar la reseña existente.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "duplicate-review").build().toUri());
-        error.setTitle("Review already exists");
-
-        return ErrorResponse.builder(ex, error).build();
-    }
-
-    @ExceptionHandler(AccessDeniedException.class)
-    @ResponseStatus(HttpStatus.FORBIDDEN)
-    public ErrorResponse handle(AccessDeniedException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
-        error.setTitle("Access denied");
-        error.setDetail("No tienes permiso para realizar esta operación.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "access-denied").build().toUri());
-        return ErrorResponse.builder(ex, error).build();
-    }
-
-    @ExceptionHandler(BadCredentialsException.class)
-    @ResponseStatus(HttpStatus.UNAUTHORIZED)
-    @ApiResponse(
-            responseCode = "401",
-            content = @Content(
-                    schema = @Schema(implementation = ProblemDetail.class)
-            )
-    )
-    public ErrorResponse handle(BadCredentialsException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        error.setDetail("Provided credentials do not match any registered user");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "bad-credentials").build().toUri());
-        error.setTitle(ex.getMessage());
-
-        return ErrorResponse.builder(ex, error).build();
-    }
-
-    @ExceptionHandler(JwtException.class)
-    @ResponseStatus(HttpStatus.UNAUTHORIZED)
-    @ApiResponse(
-            responseCode = "401",
-            content = @Content(
-                    schema = @Schema(implementation = ProblemDetail.class)
-            )
-    )
-    public ErrorResponse handle(JwtException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        error.setDetail(ex.getMessage());
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "expired-token").build().toUri());
-        error.setTitle("The token has expired");
-
-        return ErrorResponse.builder(ex, error).build();
-    }
-
-    @ExceptionHandler(DuplicateUserException.class)
-    @ResponseStatus(HttpStatus.CONFLICT)
-    @ApiResponse(
-            responseCode = "409",
-            content = @Content(
-                    schema = @Schema(implementation = ProblemDetail.class)
-            )
-    )
-    public ErrorResponse handle(DuplicateUserException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.CONFLICT);
-        error.setDetail("Username " + ex.getUser().getUsername() + " already exists in the database.");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "duplicated-user").build().toUri());
-        error.setTitle("User already exists!");
-
-        return ErrorResponse.builder(ex, error).build();
-    }
-
-    @ExceptionHandler(InvalidRefreshTokenException.class)
-    @ResponseStatus(HttpStatus.UNAUTHORIZED)
-    @ApiResponse(
-            responseCode = "401",
-            content = @Content(
-                    schema = @Schema(implementation = ProblemDetail.class)
-            )
-    )
-    public ErrorResponse handle(InvalidRefreshTokenException ex) {
-        ProblemDetail error = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
-        error.setDetail("Refresh token " + ex.getToken() + " is invalid");
-        error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", "refresh-token-user").build().toUri());
-        error.setTitle("Invalid refresh token!");
-
-        return ErrorResponse.builder(ex, error).build();
-    }
-}
-</file>
-
-<file path="src/main/java/gal/usc/etse/es/shitRun/controller/ReviewController.java">
-package gal.usc.etse.es.shitRun.controller;
-
-import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
-import gal.usc.etse.es.shitRun.model.entity.User;
-import gal.usc.etse.es.shitRun.service.ReviewService;
-import gal.usc.etse.es.shitRun.service.UserService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.NullMarked;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.Authentication;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
-
-import java.util.UUID;
-
-@NullMarked
-@RestController
-@Tag(name = "reviews-controller", description = "Opinions, ratings and toilet feedback")
-@RequiredArgsConstructor
-public class ReviewController {
-    private final ReviewService reviewService;
-    private final UserService userService;
-
-    @PostMapping(path = "toilets/{toiletId}/reviews", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('review:create')")
-    @Operation(summary = "Submit a review", description = "Rate and review a toilet, updating its average stars, tier, and gaining user XP")
-    public ResponseEntity<ReviewDto> create(
-            @PathVariable UUID toiletId,
-            @RequestBody @Valid ReviewDto reviewDto,
-            Authentication authentication
-    ) {
-        User user = userService.loadUserByUsername(authentication.getName());
-        ReviewDto created = reviewService.create(toiletId, reviewDto, user.getUuid());
-
-        return ResponseEntity
-                .created(MvcUriComponentsBuilder.fromMethodName(ReviewController.class, "getById", created.id()).build().toUri())
-                .body(created);
-    }
-
-    @PutMapping(path = "reviews/{id}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('review:update')")
-    @Operation(summary = "Update your review", description = "Edit your own review and recalculate toilet statistics without awarding XP")
-    public ResponseEntity<ReviewDto> update(
-            @PathVariable UUID id,
-            @RequestBody @Valid ReviewDto reviewDto,
-            Authentication authentication
-    ) {
-        User user = userService.loadUserByUsername(authentication.getName());
-        return ResponseEntity.ok(reviewService.update(id, reviewDto, user.getUuid()));
-    }
-
-    @GetMapping(path = "reviews/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('review:read')")
-    @Operation(summary = "Get review detail", description = "Retrieve a review by its ID")
-    public ResponseEntity<ReviewDto> getById(@PathVariable UUID id) {
-        return ResponseEntity.ok(reviewService.getById(id));
-    }
-}
-</file>
-
-<file path="src/main/java/gal/usc/etse/es/shitRun/service/ReviewService.java">
-package gal.usc.etse.es.shitRun.service;
-
-import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
-import gal.usc.etse.es.shitRun.exception.ReviewNotFoundException;
-import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
-import gal.usc.etse.es.shitRun.model.entity.Review;
-import gal.usc.etse.es.shitRun.model.entity.Toilet;
-import gal.usc.etse.es.shitRun.model.entity.User;
-import gal.usc.etse.es.shitRun.repository.ReviewRepository;
-import gal.usc.etse.es.shitRun.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.UUID;
-
-@Service
-@RequiredArgsConstructor
-public class ReviewService {
-    private final ReviewRepository reviewRepository;
-    private final ToiletService toiletService;
-    private final UserRepository userRepository;
-    private final GamificationService gamificationService;
-
-    @Transactional
-    public ReviewDto create(UUID toiletId, ReviewDto dto, UUID userId) {
-        if (reviewRepository.existsByUserUuidAndToiletId(userId, toiletId)) {
-            throw new DuplicateReviewException(userId, toiletId);
-        }
-
-        Toilet toilet = toiletService.getEntity(toiletId);
-        User user = userRepository.findById(userId).orElseThrow(() -> new UsernameNotFoundException(userId.toString()));
-
-        Review review = new Review()
-                .setUser(user)
-                .setToilet(toilet)
-                .setCreatedAt(LocalDateTime.now());
-
-        applyEditableFields(review, dto);
-        Review saved = reviewRepository.save(review);
-
-        // Recalcular estadísticas del baño
-        toiletService.recalculateStats(toiletId);
-
-        // Asignar puntos y comprobar logros
-        gamificationService.awardPoints(userId, "REVIEW");
-        gamificationService.checkAchievements(userId);
-
-        return ReviewDto.from(saved);
-    }
-
-    @Transactional
-    public ReviewDto update(UUID id, ReviewDto dto, UUID userId) {
-        Review review = reviewRepository.findById(id).orElseThrow(() -> new ReviewNotFoundException(id));
-        if (!review.getUser().getUuid().equals(userId)) {
-            throw new AccessDeniedException("Solo puedes editar tus propias reseñas.");
-        }
-
-        applyEditableFields(review, dto);
-        Review saved = reviewRepository.save(review);
-        toiletService.recalculateStats(review.getToilet().getId());
-        return ReviewDto.from(saved);
-    }
-
-    // Explicit allowlist: identity, owner, toilet and creation date never come from the request.
-    private void applyEditableFields(Review review, ReviewDto dto) {
-        review
-                .setStars(dto.stars())
-                .setOpinionText(dto.opinionText())
-                .setHasPaper(dto.hasPaper())
-                .setAccessible(dto.isAccessible())
-                .setSmellScore(dto.smellScore())
-                .setCleanScore(dto.cleanScore())
-                .setHasMirror(dto.hasMirror())
-                .setHasDryer(dto.hasDryer())
-                .setHasShowers(dto.hasShowers())
-                .setHasDiaperTable(dto.hasDiaperTable())
-                .setHasBenches(dto.hasBenches());
-    }
-
-    public Page<ReviewDto> getByToilet(UUID toiletId, Pageable pageable) {
-        return reviewRepository.findByToiletId(toiletId, pageable).map(ReviewDto::from);
-    }
-
-    public List<ReviewDto> getByUser(UUID userId) {
-        return reviewRepository.findByUserUuid(userId).stream().map(ReviewDto::from).toList();
-    }
-
-    public ReviewDto getById(UUID id) {
-        return reviewRepository.findById(id).map(ReviewDto::from).orElseThrow(() -> new ReviewNotFoundException(id));
-    }
-}
-</file>
-
-<file path="src/main/resources/sql/01-auth.sql">
-TRUNCATE permissions, roles, role_hierarchy, role_permissions CASCADE;
-
-INSERT INTO permissions(id, resource, action)
-VALUES ('toilet:read', 'toilet', 'read'),
-       ('toilet:create', 'toilet', 'create'),
-       ('toilet:update', 'toilet', 'update'),
-       ('toilet:delete', 'toilet', 'delete'),
-       ('review:read', 'review', 'read'),
-       ('review:create', 'review', 'create'),
-       ('review:update', 'review', 'update'),
-       ('review:delete', 'review', 'delete'),
-       ('toilet_image:create', 'toilet_image', 'create'),
-       ('toilet_image:delete', 'toilet_image', 'delete'),
-       ('users:read', 'users', 'read'),
-       ('users:create', 'users', 'create'),
-       ('users:update', 'users', 'update'),
-       ('users:delete', 'users', 'delete'),
-       ('achievement:read', 'achievement', 'read');
-
-INSERT INTO roles(rolename)
-VALUES ('ADMIN'),
-       ('USER');
-
-INSERT INTO role_hierarchy(role, includes)
-VALUES ('ADMIN', 'USER');
-
-INSERT INTO role_permissions(role, permission)
-VALUES ('USER', 'toilet:read'),
-       ('USER', 'toilet:create'),
-       ('USER', 'review:read'),
-       ('USER', 'review:create'),
-       ('USER', 'review:update'),
-       ('USER', 'toilet_image:create'),
-       ('USER', 'users:read'),
-       ('USER', 'achievement:read'),
-       ('ADMIN', 'toilet:update'),
-       ('ADMIN', 'toilet:delete'),
-       ('ADMIN', 'review:delete'),
-       ('ADMIN', 'toilet_image:delete'),
-       ('ADMIN', 'users:create'),
-       ('ADMIN', 'users:update'),
-       ('ADMIN', 'users:delete');
-</file>
-
-<file path="build.gradle">
-plugins {
-    id 'java'
-    id 'org.springframework.boot' version '4.0.0-SNAPSHOT'
-    id 'io.spring.dependency-management' version '1.1.7'
-}
-
-group = 'gal.usc.etse.es'
-version = '0.0.1-SNAPSHOT'
-description = 'rest-demo'
-
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
-    }
-}
-
-repositories {
-    mavenCentral()
-    maven { url = 'https://repo.spring.io/snapshot' }
-}
-
-dependencies {
-    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
-    implementation 'org.springframework.boot:spring-boot-starter-validation'
-    implementation 'org.springframework.boot:spring-boot-starter-security'
-    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
-    implementation 'org.springframework.boot:spring-boot-starter-hateoas'
-    implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.0-RC1'
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-scalar:3.0.0-RC1'
-
-    compileOnly 'org.projectlombok:lombok'
-    annotationProcessor 'org.projectlombok:lombok'
-
-    testCompileOnly 'org.projectlombok:lombok'
-    testAnnotationProcessor 'org.projectlombok:lombok'
-
-    testImplementation 'org.springframework.security:spring-security-test'
-    testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-
-    developmentOnly 'org.springframework.boot:spring-boot-devtools'
-    developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
-
-    runtimeOnly 'org.postgresql:postgresql'
-    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.13.0'
-    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.13.0'
-}
-
-tasks.named('test') {
-    useJUnitPlatform()
-}
 </file>
 
 </files>

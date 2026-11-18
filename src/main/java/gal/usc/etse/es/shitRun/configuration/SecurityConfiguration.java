@@ -3,6 +3,11 @@ package gal.usc.etse.es.shitRun.configuration;
 import gal.usc.etse.es.shitRun.filter.JWTFilter;
 import gal.usc.etse.es.shitRun.service.AuthenticationService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,7 +27,8 @@ public class SecurityConfiguration {
     private final AuthenticationService authenticationService;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http,
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
         return http.authorizeHttpRequests(authorize ->
                         authorize.requestMatchers("/auth/**").permitAll()
                                 .requestMatchers("/docs/**").permitAll()
@@ -32,10 +38,23 @@ public class SecurityConfiguration {
                                 .anyRequest().authenticated()
 
                 )
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint((request, response, ex) -> {
+                            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+                            errors.resolveException(request, response, null, new BadCredentialsException("Authentication required"));
+                        })
+                        .accessDeniedHandler((request, response, ex) -> errors.resolveException(request, response, null, ex)))
                 .csrf(AbstractHttpConfigurer::disable)
                 .addFilterAfter(jwtFilter, BasicAuthenticationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .build();
+    }
+
+    @Bean
+    public FilterRegistrationBean<JWTFilter> jwtFilterRegistration() {
+        FilterRegistrationBean<JWTFilter> registration = new FilterRegistrationBean<>(jwtFilter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

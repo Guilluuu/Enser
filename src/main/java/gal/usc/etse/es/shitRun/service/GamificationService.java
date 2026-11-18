@@ -37,7 +37,7 @@ public class GamificationService {
 
     @Transactional
     public void awardPoints(UUID userId, String action) {
-        User user = userRepository.findById(userId).orElseThrow();
+        User user = userRepository.findByUuidForUpdate(userId).orElseThrow();
         int pointsToAdd = switch (action) {
             case "REVIEW" -> pointsPerReview;
             case "IMAGE" -> pointsPerImage;
@@ -61,6 +61,7 @@ public class GamificationService {
 
     @Transactional
     public void checkAchievements(UUID userId) {
+        userRepository.findByUuidForUpdate(userId).orElseThrow();
         long reviewCount = reviewRepository.countByUserUuid(userId);
         long imageCount = imageRepository.countByUserUuid(userId);
         long distinctCities = reviewRepository.countDistinctCitiesReviewedByUser(userId);
@@ -86,7 +87,7 @@ public class GamificationService {
             return;
         }
 
-        User user = userRepository.findById(userId).orElseThrow();
+        User user = userRepository.findByUuidForUpdate(userId).orElseThrow();
         UserAchievement ua = new UserAchievement()
                 .setUser(user)
                 .setAchievement(achievement)

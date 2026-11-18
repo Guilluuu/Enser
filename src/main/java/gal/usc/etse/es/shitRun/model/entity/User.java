@@ -5,14 +5,12 @@ import org.jspecify.annotations.NonNull;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -56,32 +54,6 @@ public class User implements UserDetails {
             joinColumns = @JoinColumn(name = "uuid"),
             inverseJoinColumns = @JoinColumn(name = "role"))
     private Set<Role> roles;
-
-    public static User from(gal.usc.etse.es.shitRun.model.dto.User user, PasswordEncoder passwordEncoder) {
-        return new User(
-                user.uuid(),
-                user.username(),
-                user.password() != null ? passwordEncoder.encode(user.password()) : null,
-                user.email(),
-                user.points() != null ? user.points() : 0,
-                user.level() != null ? user.level() : 0,
-                user.createdAt() != null ? user.createdAt() : LocalDate.now(),
-                null
-        );
-    }
-
-    public static User from(gal.usc.etse.es.shitRun.model.dto.User user) {
-        return new User(
-                user.uuid(),
-                user.username(),
-                user.password(),
-                user.email(),
-                user.points() != null ? user.points() : 0,
-                user.level() != null ? user.level() : 0,
-                user.createdAt() != null ? user.createdAt() : LocalDate.now(),
-                user.roles() != null ? user.roles().stream().map(role -> new Role(role, null, null)).collect(Collectors.toSet()) : new HashSet<>()
-        );
-    }
 
     @Override
     @NonNull

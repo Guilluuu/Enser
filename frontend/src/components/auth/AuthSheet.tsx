@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Lock, Mail, User as UserIcon, ArrowRight, ShieldCheck } from 'lucide-react';
+import { isAxiosError } from 'axios';
 import { authApi } from '../../api/endpoints';
 import { useAuthStore } from '../../store/authStore';
 
@@ -41,23 +42,15 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({ isOpen, onClose, onSuccess
       const token = tokenHeader && tokenHeader.startsWith('Bearer ') ? tokenHeader.substring(7) : '';
 
       if (token) {
-        useAuthStore.getState().setAuth(token, {
-          uuid: '',
-          username: username || 'User',
-          email: email || '',
-          points: 0,
-          level: 0,
-          createdAt: new Date().toISOString(),
-        });
 
         const me = await authApi.getMe();
         setAuth(token, me);
         onSuccess();
         onClose();
       }
-    } catch (err: any) {
-      console.error(err);
-      setError(err.response?.data?.message || 'Credenciales incorrectas o error al registrar.');
+    } catch (err: unknown) {
+      useAuthStore.getState().clearAuth();
+      setError((isAxiosError(err) ? err.response?.data?.detail : undefined) || 'Credenciales incorrectas o error al registrar.');
     } finally {
       setLoading(false);
     }

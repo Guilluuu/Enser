@@ -9,12 +9,14 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
-import org.springframework.boot.web.server.Cookie;
+import org.springframework.beans.factory.annotation.Value;
+import gal.usc.etse.es.shitRun.service.AuthenticationService.LoginResult;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
 
@@ -28,6 +30,10 @@ public class AuthenticationController {
     private static final String REFRESH_TOKEN_COOKIE_NAME = "__Secure-RefreshToken";
     private final AuthenticationService authentication;
     private final UserService users;
+    @Value("${auth.cookie.secure:true}")
+    private boolean secureCookie = true;
+    @Value("${auth.cookie.path:/}")
+    private String cookiePath = "/";
 
     @Operation(
             summary = "Authenticate into the application",
@@ -39,23 +45,8 @@ public class AuthenticationController {
             consumes = MediaType.APPLICATION_JSON_VALUE
     )
     @PreAuthorize("isAnonymous()")
-    public ResponseEntity<Void> login(@RequestBody User user) {
-        User loggedUser = authentication.login(user);
-        String refreshToken = authentication.regenerateRefreshToken(loggedUser);
-        String refreshPath = MvcUriComponentsBuilder.fromMethodName(AuthenticationController.class, "refresh", "").build().toUri().getPath();
-
-        ResponseCookie cookie = ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, refreshToken)
-                .secure(true)
-                .httpOnly(true)
-                .sameSite(Cookie.SameSite.STRICT.toString())
-                .path(refreshPath)
-                .maxAge(Duration.ofDays(7))
-                .build();
-
-        return ResponseEntity.noContent()
-                .headers(headers -> headers.setBearerAuth(loggedUser.password()))
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .build();
+    public ResponseEntity<Void> login(@RequestBody @Validated(User.Login.class) User user) {
+        return authenticated(authentication.login(user));
     }
 
     @PostMapping(
@@ -64,44 +55,46 @@ public class AuthenticationController {
             produces = MediaType.APPLICATION_JSON_VALUE
     )
     @PreAuthorize("isAnonymous()")
-    public ResponseEntity<User> register(@RequestBody User user) throws DuplicateUserException {
+    public ResponseEntity<User> register(@RequestBody @Validated(User.Registration.class) User user) throws DuplicateUserException {
         User createdUser = users.create(user);
 
         return ResponseEntity.created(MvcUriComponentsBuilder.fromMethodName(UserController.class, "getUser", user.username()).build().toUri())
                 .body(createdUser);
     }
 
+    @SecurityRequirement(name = "refresh")
     @PostMapping("refresh")
-    @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<Void> refresh(@CookieValue(name = REFRESH_TOKEN_COOKIE_NAME) String refreshToken) throws InvalidRefreshTokenException {
-        User user = authentication.login(refreshToken);
+    @PreAuthorize("permitAll()")
+    public ResponseEntity<Void> refresh(@CookieValue(name = REFRESH_TOKEN_COOKIE_NAME) String refreshToken) {
+        return authenticated(authentication.login(refreshToken));
+    }
 
-        String newRefreshToken = authentication.regenerateRefreshToken(user);
-        String refreshPath = MvcUriComponentsBuilder.fromMethodName(AuthenticationController.class, "refresh", "").build().toUri().getPath();
-
-        ResponseCookie cookie = ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, newRefreshToken)
-                .secure(true)
-                .httpOnly(true)
-                .sameSite(Cookie.SameSite.STRICT.toString())
-                .path(refreshPath)
-                .maxAge(Duration.ofDays(7))
-                .build();
-
+    private ResponseEntity<Void> authenticated(LoginResult login) {
+        String refresh = authentication.regenerateRefreshToken(login);
         return ResponseEntity.noContent()
-                .headers(headers -> headers.setBearerAuth(user.password()))
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .headers(headers -> headers.setBearerAuth(login.accessToken()))
+                .header(HttpHeaders.SET_COOKIE, refreshCookie(refresh, authentication.refreshTTL()).toString())
                 .build();
+    }
+
+    private ResponseCookie refreshCookie(String value, Duration age) {
+        return ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, value).secure(secureCookie).httpOnly(true)
+                .sameSite("Strict").path(cookiePath).maxAge(age).build();
     }
 
     @PostMapping("logout")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Void> logout(@RequestHeader(name = HttpHeaders.AUTHORIZATION) String token) {
-        User user = authentication.parseJWT(token.replaceFirst("^Bearer ", ""));
+        User user = authentication.parseJWT(token.substring("Bearer ".length()));
         authentication.invalidateTokens(user.uuid().toString());
-        ResponseCookie cookie = ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, null).build();
-
         return ResponseEntity.noContent()
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO).toString(),
+                        ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, "").secure(secureCookie).httpOnly(true)
+                                .sameSite("Strict").path("/auth/refresh").maxAge(Duration.ZERO).build().toString(),
+                        ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, "").secure(secureCookie).httpOnly(true)
+                                .sameSite("Strict").path("/api/auth/refresh").maxAge(Duration.ZERO).build().toString())
                 .build();
     }
 }

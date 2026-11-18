@@ -30,6 +30,7 @@ dependencies {
     implementation 'com.github.ben-manes.caffeine:caffeine'
     implementation 'org.springframework.boot:spring-boot-starter-hateoas'
     implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
+    implementation 'com.github.java-json-tools:json-patch:1.13'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.0-RC1'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-scalar:3.0.0-RC1'
 

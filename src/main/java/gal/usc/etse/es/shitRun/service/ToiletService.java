@@ -46,7 +46,16 @@ public class ToiletService {
         return toiletRepository.findById(id).orElseThrow(() -> new ToiletNotFoundException(id));
     }
 
+    public Toilet lockEntity(UUID id) {
+        return toiletRepository.findByIdForUpdate(id).orElseThrow(() -> new ToiletNotFoundException(id));
+    }
+
     public List<ToiletDto> getInBoundingBox(BigDecimal minLat, BigDecimal maxLat, BigDecimal minLng, BigDecimal maxLng) {
+        if (minLat.compareTo(maxLat) > 0 || minLng.compareTo(maxLng) > 0
+                || minLat.compareTo(BigDecimal.valueOf(-90)) < 0 || maxLat.compareTo(BigDecimal.valueOf(90)) > 0
+                || minLng.compareTo(BigDecimal.valueOf(-180)) < 0 || maxLng.compareTo(BigDecimal.valueOf(180)) > 0) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Invalid map bounds");
+        }
         return toiletRepository.findInBoundingBox(minLat, maxLat, minLng, maxLng)
                 .stream()
                 .map(ToiletDto::from)
@@ -71,7 +80,7 @@ public class ToiletService {
 
     @Transactional
     public void recalculateStats(UUID toiletId) {
-        Toilet toilet = getEntity(toiletId);
+        Toilet toilet = lockEntity(toiletId);
         Double avg = reviewRepository.averageStarsByToiletId(toiletId).orElse(0.0);
         float avgStars = avg.floatValue();
         toilet.setAverageStars(avgStars);
