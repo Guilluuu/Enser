@@ -102,12 +102,13 @@ class ToiletReviewCursorControllerTest {
     }
 
     @Test
-    void requiresSameAuthenticationAndPermissionAsLegacyEndpoint() throws Exception {
-        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId)).andExpect(status().is4xxClientError());
+    void cursorReadsArePublicEvenWithoutReadPermission() throws Exception {
+        when(reviews.findLatestByToiletId(eq(toiletId), any())).thenReturn(List.of());
+        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId)).andExpect(status().isOk());
         mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId)
                         .with(user("writer").authorities(new SimpleGrantedAuthority("review:create"))))
-                .andExpect(status().isForbidden());
-        verifyNoInteractions(reviews);
+                .andExpect(status().isOk());
+        verify(reviews, times(2)).findLatestByToiletId(toiletId, Limit.of(11));
     }
 
     @Test
@@ -137,7 +138,9 @@ class ToiletReviewCursorControllerTest {
         @Bean ErrorController errors() { return new ErrorController(); }
         @Bean SecurityFilterChain security(HttpSecurity http) {
             return http.csrf(csrf -> csrf.disable())
-                    .authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).build();
+                    .authorizeHttpRequests(auth -> auth
+                            .requestMatchers(org.springframework.http.HttpMethod.GET, "/toilets/**").permitAll()
+                            .anyRequest().authenticated()).build();
         }
     }
 }

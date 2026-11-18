@@ -62,10 +62,13 @@ export const MapPage: React.FC = () => {
     staleTime: 1000 * 30, // 30 seconds
   });
 
+  const city = selectedToilet?.city || toilets.find((toilet) => toilet.city)?.city;
+
   // 2. Fetch Toilet of the Month for banner / highlight
   const { data: toiletOfTheMonth } = useQuery({
-    queryKey: ['toilets', 'month'],
-    queryFn: () => toiletsApi.getToiletOfMonth(),
+    queryKey: ['toilets', 'month', city],
+    queryFn: () => toiletsApi.getToiletOfMonth(city!),
+    enabled: !!city,
     staleTime: 1000 * 60 * 10,
   });
 
@@ -94,7 +97,7 @@ export const MapPage: React.FC = () => {
   const { data: toiletDetail } = useQuery({
     queryKey: ['toilets', selectedToilet?.id, 'detail'],
     queryFn: () => toiletsApi.getToilet(selectedToilet!.id),
-    enabled: !!selectedToilet && isAuthenticated,
+    enabled: !!selectedToilet,
   });
 
   const { data: userReviews = [] } = useQuery({
@@ -187,8 +190,8 @@ export const MapPage: React.FC = () => {
   });
 
   const updateReviewMutation = useMutation({
-    mutationFn: ({ reviewId, data }: { reviewId: string; data: CreateReviewRequest }) =>
-      reviewsApi.updateReview(reviewId, data),
+    mutationFn: ({ review, data }: { review: Review; data: CreateReviewRequest }) =>
+      reviewsApi.updateReview(review, data),
     onSuccess: async (review) => {
       setReviewEditor(null);
       showToast('Reseña actualizada correctamente');
@@ -344,7 +347,7 @@ export const MapPage: React.FC = () => {
           onClose={() => setReviewEditor(null)}
           onSubmit={(data) => {
             if (reviewEditor.review) {
-              updateReviewMutation.mutate({ reviewId: reviewEditor.review.id, data });
+              updateReviewMutation.mutate({ review: reviewEditor.review, data });
             } else {
               createReviewMutation.mutate({ toiletId: reviewEditor.toiletId, userId: reviewEditor.userId, data });
             }

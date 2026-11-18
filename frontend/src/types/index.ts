@@ -27,7 +27,7 @@ export interface Review {
   username: string;
   toiletId: string;
   stars: number;
-  opinionText: string;
+  opinionText: string | null;
   hasPaper: boolean;
   isAccessible: boolean;
   smellScore: number;

@@ -1,0 +1,134 @@
+package gal.usc.etse.es.shitRun.controller;
+
+import gal.usc.etse.es.shitRun.configuration.SecurityConfiguration;
+import gal.usc.etse.es.shitRun.filter.JWTFilter;
+import gal.usc.etse.es.shitRun.model.dto.*;
+import gal.usc.etse.es.shitRun.model.entity.Review;
+import gal.usc.etse.es.shitRun.model.entity.Toilet;
+import gal.usc.etse.es.shitRun.service.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.convert.ApplicationConversionService;
+import org.springframework.context.annotation.*;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.data.domain.Page;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
+
+// Exercise both the production HTTP filter chain and the controllers' method security.
+class PublicReadSecurityTest {
+    private static final UUID ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final String FORM = """
+            {"stars":4,"smellScore":3,"cleanScore":5,"hasPaper":true,"isAccessible":false,
+             "hasMirror":false,"hasDryer":false,"hasShowers":false,"hasDiaperTable":false,"hasBenches":false}
+            """;
+    private AnnotationConfigWebApplicationContext context;
+    private MockMvc mvc;
+    @TempDir Path directory;
+
+    @BeforeEach void setup() throws Exception {
+        context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(new MockServletContext());
+        context.register(Config.class);
+        context.refresh();
+        mvc = webAppContextSetup(context).apply(springSecurity()).build();
+        var toilets = context.getBean(ToiletService.class);
+        var reviews = context.getBean(ReviewService.class);
+        var images = context.getBean(ToiletImageService.class);
+        var toilet = ToiletDto.from(new Toilet().setId(ID).setCity("Santiago"));
+        when(toilets.getAll(any(), any(), any())).thenReturn(Page.empty());
+        when(toilets.getById(ID)).thenReturn(toilet);
+        when(toilets.getInBoundingBox(any(), any(), any(), any())).thenReturn(List.of(toilet));
+        when(toilets.getToiletOfTheMonth("Santiago")).thenReturn(Optional.of(toilet));
+        when(reviews.getByToilet(eq(ID), any())).thenAnswer(invocation -> Page.empty(invocation.getArgument(1)));
+        when(reviews.getByToiletCursor(ID, null, 10)).thenReturn(new ReviewCursorPage(List.of(), null, false));
+        when(reviews.getById(ID)).thenReturn(ReviewDto.from(new Review().setId(ID)));
+        when(images.getByToilet(ID)).thenReturn(List.of());
+        Path image = Files.write(directory.resolve("photo.png"), new byte[]{1, 2, 3});
+        when(images.loadImageAsResource("photo.png")).thenReturn(new FileSystemResource(image));
+    }
+
+    @AfterEach void close() { context.close(); }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/toilets", "/toilets/map?minLat=42&maxLat=43&minLng=-9&maxLng=-8",
+            "/toilets/{id}", "/toilets/month?city=Santiago", "/toilets/{id}/reviews",
+            "/toilets/{id}/reviews/cursor", "/toilets/{id}/images", "/reviews/{id}", "/images/photo.png"})
+    void readsWorkWithoutAuthenticationOrReadAuthorities(String route) throws Exception {
+        mvc.perform(get(route, ID)).andExpect(status().isOk());
+        mvc.perform(get(route, ID).with(user("no-permissions").authorities(List.of())))
+                .andExpect(status().isOk());
+    }
+
+    @Test void monthlyCityRemainsRequiredAndIsPassedToTheService() throws Exception {
+        mvc.perform(get("/toilets/month")).andExpect(status().isBadRequest());
+        mvc.perform(get("/toilets/month").param("city", "Santiago"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.city").value("Santiago"));
+        mvc.perform(get("/toilets/month").param("city", "Unknown"))
+                .andExpect(status().isNotFound());
+        verify(context.getBean(ToiletService.class)).getToiletOfTheMonth("Santiago");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/users/me", "/users/{id}/reviews", "/users/{id}/achievements"})
+    void userReadsRemainPrivate(String route) throws Exception {
+        mvc.perform(get(route, ID)).andExpect(status().isUnauthorized());
+    }
+
+    @Test void writesRemainProtectedByAuthenticationAndPermissions() throws Exception {
+        var requests = List.of(
+                post("/toilets").contentType("application/json").content("{\"latitude\":42,\"longitude\":-8,\"city\":\"Santiago\",\"hasGoldenCrown\":false}"),
+                post("/toilets/month/recalculate").param("city", "Santiago"),
+                post("/toilets/{id}/reviews", ID).contentType("application/json").content(FORM),
+                put("/reviews/{id}", ID).contentType("application/json").content(FORM),
+                patch("/reviews/{id}", ID).contentType("application/json-patch+json").content("[]"),
+                patch("/api/reviews/{id}", ID).contentType("application/json-patch+json").content("[]"),
+                multipart("/toilets/{id}/images", ID).file(new MockMultipartFile("file", "photo.png", "image/png", new byte[]{1})));
+        for (var request : requests) {
+            mvc.perform(request).andExpect(status().isUnauthorized());
+            mvc.perform(request.with(user("reader").roles("USER"))).andExpect(status().isForbidden());
+        }
+        mvc.perform(post("/images/photo.png")).andExpect(status().isUnauthorized());
+    }
+
+    @Configuration @EnableWebMvc @EnableWebSecurity
+    @Import({SecurityConfiguration.class, ToiletController.class, ReviewController.class,
+            ToiletImageController.class, ErrorController.class})
+    static class Config {
+        @Bean static ApplicationConversionService conversionService() { return new ApplicationConversionService(); }
+        @Bean AuthenticationService authentication() {
+            var service = mock(AuthenticationService.class);
+            when(service.loadRoleHierarchy()).thenReturn(RoleHierarchyImpl.fromHierarchy("ROLE_ADMIN > ROLE_USER"));
+            return service;
+        }
+        @Bean ToiletService toilets() { return mock(ToiletService.class); }
+        @Bean ReviewService reviews() { return mock(ReviewService.class); }
+        @Bean ToiletImageService images() { return mock(ToiletImageService.class); }
+        @Bean UserService users() { return mock(UserService.class); }
+        @Bean JWTFilter filter(AuthenticationService service, @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
+            return new JWTFilter(service, errors);
+        }
+    }
+}

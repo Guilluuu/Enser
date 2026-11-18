@@ -64,7 +64,7 @@ public class ToiletController {
     }
 
     @GetMapping(path = "map", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('toilet:read')")
+    @PreAuthorize("permitAll()")
     @Operation(summary = "Find toilets in map bounding box", description = "Retrieve all toilets within geographic coordinates bounding box")
     public ResponseEntity<List<ToiletDto>> getInMap(
             @Parameter(description = "Minimum latitude", example = "42.8") @RequestParam BigDecimal minLat,
@@ -77,7 +77,7 @@ public class ToiletController {
 
     @GetMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(ToiletDto.Views.Complete.class)
-    @PreAuthorize("hasAuthority('toilet:read')")
+    @PreAuthorize("permitAll()")
     @Operation(summary = "Get toilet detail", description = "Get detailed information about a specific toilet")
     public ResponseEntity<ToiletDto> getById(@PathVariable UUID id) {
         return ResponseEntity.ok(toiletService.getById(id));
@@ -96,7 +96,7 @@ public class ToiletController {
     }
 
     @GetMapping(path = "month", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('toilet:read')")
+    @PreAuthorize("permitAll()")
     @Operation(summary = "Get toilet of the month", description = "Retrieve the highest rated toilet (golden crown) for a given city")
     public ResponseEntity<ToiletDto> getToiletOfTheMonth(@RequestParam String city) {
         return toiletService.getToiletOfTheMonth(city)
@@ -113,7 +113,7 @@ public class ToiletController {
     }
 
     @GetMapping(path = "{id}/reviews", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('review:read')")
+    @PreAuthorize("permitAll()")
     @Operation(summary = "Get toilet reviews", description = "Retrieve paginated list of reviews for a toilet")
     public ResponseEntity<Page<ReviewDto>> getReviews(
             @PathVariable UUID id,
@@ -126,7 +126,7 @@ public class ToiletController {
     }
 
     @GetMapping(path = "{id}/reviews/cursor", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('review:read')")
+    @PreAuthorize("permitAll()")
     @Operation(summary = "Get toilet reviews by cursor", description = "Newest first (createdAt DESC, id DESC). Omit cursor for the first page; size must be 1–100 (default 10).")
     public ResponseEntity<ReviewCursorPage> getReviewsByCursor(
             @PathVariable UUID id,
@@ -137,7 +137,7 @@ public class ToiletController {
     }
 
     @GetMapping(path = "{id}/images", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('toilet:read')")
+    @PreAuthorize("permitAll()")
     @Operation(summary = "Get toilet photo gallery", description = "Retrieve images uploaded for this toilet")
     public ResponseEntity<List<ToiletImageDto>> getImages(@PathVariable UUID id) {
         return ResponseEntity.ok(imageService.getByToilet(id));

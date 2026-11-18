@@ -68,7 +68,7 @@ public class ReviewController {
     }
 
     @GetMapping(path = "reviews/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('review:read')")
+    @PreAuthorize("permitAll()")
     @Operation(summary = "Get review detail", description = "Retrieve a review by its ID")
     public ResponseEntity<ReviewDto> getById(@PathVariable UUID id) {
         return ResponseEntity.ok(reviewService.getById(id));

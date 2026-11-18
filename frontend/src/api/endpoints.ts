@@ -1,5 +1,5 @@
-import { api, refreshSession } from './axios';
-import {
+import { api, refreshSession } from './axios.ts';
+import type {
   Toilet,
   Review,
   ToiletImage,
@@ -9,7 +9,7 @@ import {
   CursorPageResponse,
   CreateToiletRequest,
   CreateReviewRequest,
-} from '../types';
+} from '../types/index.ts';
 
 export const authApi = {
   login: async (credentials: { username?: string; email?: string; password: string }) => {
@@ -59,9 +59,9 @@ export const toiletsApi = {
     });
     return res.data;
   },
-  getToiletOfMonth: async (city?: string): Promise<Toilet | null> => {
+  getToiletOfMonth: async (city: string): Promise<Toilet | null> => {
     try {
-      const res = await api.get('/toilets/month', { params: city ? { city } : {} });
+      const res = await api.get('/toilets/month', { params: { city } });
       return res.data;
     } catch {
       return null;
@@ -82,8 +82,21 @@ export const reviewsApi = {
     const res = await api.post(`/toilets/${toiletId}/reviews`, data);
     return res.data;
   },
-  updateReview: async (reviewId: string, data: CreateReviewRequest): Promise<Review> => {
-    const res = await api.put(`/reviews/${reviewId}`, data);
+  updateReview: async (original: Review, data: CreateReviewRequest): Promise<Review> => {
+    const fields: (keyof CreateReviewRequest)[] = [
+      'stars', 'opinionText', 'hasPaper', 'isAccessible', 'smellScore', 'cleanScore',
+      'hasMirror', 'hasDryer', 'hasShowers', 'hasDiaperTable', 'hasBenches',
+    ];
+    const operations = fields
+      .filter((field) => data[field] !== (field === 'opinionText' ? original[field] ?? '' : original[field]))
+      .map((field) => ({
+        op: field === 'opinionText' && original[field] == null ? 'add' : 'replace',
+        path: `/${field}`,
+        value: data[field],
+      }));
+    const res = await api.patch(`/reviews/${original.id}`, operations, {
+      headers: { 'Content-Type': 'application/json-patch+json' },
+    });
     return res.data;
   },
   getUserReviews: async (userId: string): Promise<Review[]> => {

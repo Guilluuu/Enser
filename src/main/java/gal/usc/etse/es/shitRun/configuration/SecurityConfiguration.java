@@ -32,7 +32,7 @@ public class SecurityConfiguration {
         return http.authorizeHttpRequests(authorize ->
                         authorize.requestMatchers("/auth/**").permitAll()
                                 .requestMatchers("/docs/**").permitAll()
-                                .requestMatchers("/images/**").permitAll()
+                                .requestMatchers(org.springframework.http.HttpMethod.GET, "/images/**", "/reviews/*").permitAll()
                                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/toilets/**").permitAll()
                                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/achievements").permitAll()
                                 .anyRequest().authenticated()
