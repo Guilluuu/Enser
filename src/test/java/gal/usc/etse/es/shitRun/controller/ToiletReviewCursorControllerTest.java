@@ -6,6 +6,7 @@ import gal.usc.etse.es.shitRun.repository.ReviewRepository;
 import gal.usc.etse.es.shitRun.repository.UserRepository;
 import gal.usc.etse.es.shitRun.service.*;
 import org.junit.jupiter.api.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.domain.Limit;
@@ -130,7 +131,7 @@ class ToiletReviewCursorControllerTest {
     static class Config {
         @Bean ReviewRepository reviews() { return mock(ReviewRepository.class); }
         @Bean ReviewService service(ReviewRepository reviews) {
-            return new ReviewService(reviews, mock(ToiletService.class), mock(UserRepository.class), mock(GamificationService.class), mock(ReviewPatch.class));
+            return new ReviewService(reviews, mock(ToiletService.class), mock(UserRepository.class), mock(ApplicationEventPublisher.class), mock(ReviewPatch.class));
         }
         @Bean ToiletController controller(ReviewService service) {
             return new ToiletController(mock(ToiletService.class), service, mock(ToiletImageService.class), mock(UserService.class));

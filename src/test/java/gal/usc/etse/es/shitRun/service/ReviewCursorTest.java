@@ -5,6 +5,7 @@ import gal.usc.etse.es.shitRun.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
@@ -19,7 +20,7 @@ class ReviewCursorTest {
     private final UUID toiletId = UUID.randomUUID();
     private final ReviewRepository reviews = mock(ReviewRepository.class);
     private final ReviewService service = new ReviewService(reviews, mock(ToiletService.class),
-            mock(UserRepository.class), mock(GamificationService.class), mock(ReviewPatch.class));
+            mock(UserRepository.class), mock(ApplicationEventPublisher.class), mock(ReviewPatch.class));
 
     @Test
     void roundTripsFullTimestampPrecisionAndUuid() {

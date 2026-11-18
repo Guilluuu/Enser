@@ -1,5 +1,6 @@
 package gal.usc.etse.es.shitRun.service;
 
+import gal.usc.etse.es.shitRun.event.ReviewCreatedEvent;
 import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
 import gal.usc.etse.es.shitRun.exception.ReviewNotFoundException;
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
@@ -10,6 +11,7 @@ import gal.usc.etse.es.shitRun.repository.ReviewRepository;
 import gal.usc.etse.es.shitRun.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.time.LocalDateTime;
@@ -23,8 +25,8 @@ class ReviewServiceTest {
     private final ReviewRepository reviews = mock(ReviewRepository.class);
     private final ToiletService toilets = mock(ToiletService.class);
     private final UserRepository users = mock(UserRepository.class);
-    private final GamificationService gamification = mock(GamificationService.class);
-    private final ReviewService service = new ReviewService(reviews, toilets, users, gamification, mock(ReviewPatch.class));
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    private final ReviewService service = new ReviewService(reviews, toilets, users, events, mock(ReviewPatch.class));
     private final UUID userId = UUID.randomUUID();
     private final UUID toiletId = UUID.randomUUID();
     private final UUID reviewId = UUID.randomUUID();
@@ -66,7 +68,7 @@ class ReviewServiceTest {
         var order = inOrder(reviews, toilets);
         order.verify(reviews).save(review);
         order.verify(toilets).recalculateStats(toiletId);
-        verifyNoInteractions(gamification, users);
+        verifyNoInteractions(events, users);
     }
 
     @Test
@@ -82,7 +84,7 @@ class ReviewServiceTest {
         assertFalse(result.hasPaper() || result.isAccessible() || result.hasMirror() || result.hasDryer()
                 || result.hasShowers() || result.hasDiaperTable() || result.hasBenches());
         verify(toilets).recalculateStats(toiletId);
-        verifyNoInteractions(gamification);
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -91,7 +93,7 @@ class ReviewServiceTest {
         assertThrows(AccessDeniedException.class, () -> service.update(reviewId, input(), UUID.randomUUID()));
         assertEquals(1, review.getStars());
         verify(reviews, never()).save(any());
-        verifyNoInteractions(toilets, users, gamification);
+        verifyNoInteractions(toilets, users, events);
     }
 
     @Test
@@ -99,7 +101,7 @@ class ReviewServiceTest {
         when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.empty());
         assertThrows(ReviewNotFoundException.class, () -> service.update(reviewId, input(), userId));
         verify(reviews, never()).save(any());
-        verifyNoInteractions(toilets, users, gamification);
+        verifyNoInteractions(toilets, users, events);
     }
 
     @Test
@@ -108,25 +110,26 @@ class ReviewServiceTest {
         when(reviews.save(review)).thenReturn(review);
         service.update(reviewId, input(), userId);
         service.update(reviewId, input(), userId);
-        verifyNoInteractions(gamification);
+        verifyNoInteractions(events);
     }
 
     @Test
-    void creationAwardsPointsOnlyOnceAndRejectsSecondCreation() {
+    void publishesAfterSavingAndRecalculatingStatsAndRejectsDuplicate() {
         when(reviews.existsByUserUuidAndToiletId(userId, toiletId)).thenReturn(false, true);
         when(toilets.lockEntity(toiletId)).thenReturn(review.getToilet());
         when(users.findByUuidForUpdate(userId)).thenReturn(Optional.of(review.getUser()));
-        when(reviews.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(reviews.save(any())).thenAnswer(invocation -> invocation.<Review>getArgument(0).setId(reviewId));
         service.create(toiletId, input(), userId);
-        var locks = inOrder(users, reviews, toilets);
+        var locks = inOrder(users, reviews, toilets, events);
         locks.verify(users).findByUuidForUpdate(userId);
         locks.verify(reviews).existsByUserUuidAndToiletId(userId, toiletId);
         locks.verify(toilets).lockEntity(toiletId);
         locks.verify(reviews).save(any());
+        locks.verify(toilets).recalculateStats(toiletId);
+        locks.verify(events).publishEvent(new ReviewCreatedEvent(reviewId, userId));
         assertThrows(DuplicateReviewException.class, () -> service.create(toiletId, input(), userId));
         verify(reviews, times(1)).save(any());
         verify(toilets, times(1)).recalculateStats(toiletId);
-        verify(gamification, times(1)).awardPoints(userId, "REVIEW");
-        verify(gamification, times(1)).checkAchievements(userId);
+        verifyNoMoreInteractions(events);
     }
 }

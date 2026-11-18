@@ -1,5 +1,6 @@
 package gal.usc.etse.es.shitRun.controller;
 
+import gal.usc.etse.es.shitRun.listener.GamificationEventListener;
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
 import gal.usc.etse.es.shitRun.model.entity.Review;
 import gal.usc.etse.es.shitRun.model.entity.Toilet;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.support.DefaultConversionService;
@@ -281,14 +283,17 @@ class ReviewPatchControllerTest {
         @Bean UserRepository userRepository() { return mock(UserRepository.class); }
         @Bean ToiletService toilets() { return mock(ToiletService.class); }
         @Bean GamificationService gamification() { return mock(GamificationService.class); }
+        @Bean GamificationEventListener listener(GamificationService gamification) {
+            return new GamificationEventListener(gamification);
+        }
         @Bean UserService users() { return mock(UserService.class); }
         @Bean ObjectMapper mapper() { return new ObjectMapper(); }
         @Bean static DefaultConversionService conversionService() { return new DefaultConversionService(); }
         @Bean LocalValidatorFactoryBean patchValidator() { return new LocalValidatorFactoryBean(); }
         @Bean ReviewPatch reviewPatch(ObjectMapper mapper) { return new ReviewPatch(mapper, patchValidator()); }
         @Bean ReviewService service(ReviewRepository reviews, ToiletService toilets, UserRepository users,
-                                    GamificationService gamification, ReviewPatch patch) {
-            return new ReviewService(reviews, toilets, users, gamification, patch);
+                                    ApplicationEventPublisher events, ReviewPatch patch) {
+            return new ReviewService(reviews, toilets, users, events, patch);
         }
         @Bean ReviewController controller(ReviewService reviews, UserService users) { return new ReviewController(reviews, users); }
         @Bean ErrorController errors() { return new ErrorController(); }

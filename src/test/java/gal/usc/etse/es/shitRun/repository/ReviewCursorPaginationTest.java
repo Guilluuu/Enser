@@ -3,7 +3,6 @@ package gal.usc.etse.es.shitRun.repository;
 import gal.usc.etse.es.shitRun.model.dto.ReviewCursorPage;
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
 import gal.usc.etse.es.shitRun.model.entity.*;
-import gal.usc.etse.es.shitRun.service.GamificationService;
 import gal.usc.etse.es.shitRun.service.ReviewService;
 import gal.usc.etse.es.shitRun.service.ReviewPatch;
 import gal.usc.etse.es.shitRun.service.ToiletService;
@@ -15,6 +14,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
 
 import java.math.BigDecimal;
@@ -76,7 +76,7 @@ class ReviewCursorPaginationTest {
         toiletId = toilet.getId();
         em.getTransaction().commit();
         service = new ReviewService(new JpaRepositoryFactory(em).getRepository(ReviewRepository.class),
-                mock(ToiletService.class), mock(UserRepository.class), mock(GamificationService.class), mock(ReviewPatch.class));
+                mock(ToiletService.class), mock(UserRepository.class), mock(ApplicationEventPublisher.class), mock(ReviewPatch.class));
     }
 
     @AfterEach

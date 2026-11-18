@@ -1,5 +1,6 @@
 package gal.usc.etse.es.shitRun.service;
 
+import gal.usc.etse.es.shitRun.event.ToiletImageUploadedEvent;
 import gal.usc.etse.es.shitRun.model.dto.ToiletImageDto;
 import gal.usc.etse.es.shitRun.model.entity.Toilet;
 import gal.usc.etse.es.shitRun.model.entity.ToiletImage;
@@ -8,6 +9,7 @@ import gal.usc.etse.es.shitRun.repository.ToiletImageRepository;
 import gal.usc.etse.es.shitRun.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -37,7 +39,7 @@ public class ToiletImageService {
     private final ToiletImageRepository imageRepository;
     private final ToiletService toiletService;
     private final UserRepository userRepository;
-    private final GamificationService gamificationService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Value("${app.images.upload-dir:./uploads/toilet-images}")
     private String uploadDir;
@@ -75,8 +77,7 @@ public class ToiletImageService {
             ToiletImage image = new ToiletImage().setToilet(toilet).setUser(user)
                     .setImageUrl(baseUrl + "/" + filename).setCreatedAt(LocalDateTime.now());
             ToiletImage saved = imageRepository.save(image);
-            gamificationService.awardPoints(userId, "IMAGE");
-            gamificationService.checkAchievements(userId);
+            eventPublisher.publishEvent(new ToiletImageUploadedEvent(saved.getId(), userId));
             return ToiletImageDto.from(saved);
         } catch (RuntimeException failure) {
             removeFailedUpload(target);

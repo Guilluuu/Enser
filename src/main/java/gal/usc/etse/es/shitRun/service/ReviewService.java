@@ -1,5 +1,6 @@
 package gal.usc.etse.es.shitRun.service;
 
+import gal.usc.etse.es.shitRun.event.ReviewCreatedEvent;
 import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
 import gal.usc.etse.es.shitRun.exception.ReviewNotFoundException;
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
@@ -10,6 +11,7 @@ import gal.usc.etse.es.shitRun.model.entity.User;
 import gal.usc.etse.es.shitRun.repository.ReviewRepository;
 import gal.usc.etse.es.shitRun.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
@@ -32,7 +34,7 @@ public class ReviewService {
     private final ReviewRepository reviewRepository;
     private final ToiletService toiletService;
     private final UserRepository userRepository;
-    private final GamificationService gamificationService;
+    private final ApplicationEventPublisher eventPublisher;
     private final ReviewPatch reviewPatch;
 
     @Transactional
@@ -57,9 +59,7 @@ public class ReviewService {
         // Recalcular estadísticas del baño
         toiletService.recalculateStats(toiletId);
 
-        // Asignar puntos y comprobar logros
-        gamificationService.awardPoints(userId, "REVIEW");
-        gamificationService.checkAchievements(userId);
+        eventPublisher.publishEvent(new ReviewCreatedEvent(saved.getId(), userId));
 
         return ReviewDto.from(saved);
     }
