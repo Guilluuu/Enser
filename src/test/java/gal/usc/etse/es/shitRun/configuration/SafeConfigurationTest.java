@@ -15,12 +15,14 @@ import io.jsonwebtoken.Jwts;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SafeConfigurationTest {
-    @Test void startupNeverInitializesOrAltersExistingDataByDefault() throws Exception {
+    @Test void startupCreatesMissingSchemaBeforeAdditiveSeeds() throws Exception {
         Properties properties = new Properties();
         try (var input = getClass().getResourceAsStream("/application.properties")) { properties.load(input); }
-        assertEquals("never", properties.getProperty("spring.sql.init.mode"));
+        assertEquals("always", properties.getProperty("spring.sql.init.mode"));
         assertEquals("false", properties.getProperty("spring.jpa.generate-ddl"));
-        assertEquals("none", properties.getProperty("spring.jpa.hibernate.ddl-auto"));
+        assertEquals("true", properties.getProperty("spring.jpa.defer-datasource-initialization"));
+        assertEquals("RECREATE_QUIETLY", properties.getProperty("spring.jpa.properties.hibernate.schema_update.unique_constraint_strategy"));
+        assertEquals("update", properties.getProperty("spring.jpa.hibernate.ddl-auto"));
     }
 
     private StandardEnvironment environment(Map<String, Object> overrides) throws Exception {
