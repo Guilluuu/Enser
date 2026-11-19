@@ -3,6 +3,7 @@ package gal.usc.etse.es.shitRun.controller;
 import gal.usc.etse.es.shitRun.exception.DuplicateUserException;
 import gal.usc.etse.es.shitRun.exception.InvalidRefreshTokenException;
 import gal.usc.etse.es.shitRun.model.dto.User;
+import gal.usc.etse.es.shitRun.ratelimit.RateLimited;
 import gal.usc.etse.es.shitRun.service.AuthenticationService;
 import gal.usc.etse.es.shitRun.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,6 +46,7 @@ public class AuthenticationController {
             consumes = MediaType.APPLICATION_JSON_VALUE
     )
     @PreAuthorize("isAnonymous()")
+    @RateLimited(perMinute = 5, perDay = 100, byIp = true)
     public ResponseEntity<Void> login(@RequestBody @Validated(User.Login.class) User user) {
         return authenticated(authentication.login(user));
     }
@@ -55,6 +57,7 @@ public class AuthenticationController {
             produces = MediaType.APPLICATION_JSON_VALUE
     )
     @PreAuthorize("isAnonymous()")
+    @RateLimited(perMinute = 3, perDay = 20, byIp = true)
     public ResponseEntity<User> register(@RequestBody @Validated(User.Registration.class) User user) throws DuplicateUserException {
         User createdUser = users.create(user);
 

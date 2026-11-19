@@ -1,10 +1,13 @@
 package gal.usc.etse.es.shitRun.controller;
 
 import gal.usc.etse.es.shitRun.configuration.SecurityConfiguration;
+import gal.usc.etse.es.shitRun.configuration.WebMvcConfig;
 import gal.usc.etse.es.shitRun.filter.JWTFilter;
 import gal.usc.etse.es.shitRun.model.dto.*;
 import gal.usc.etse.es.shitRun.model.entity.Review;
 import gal.usc.etse.es.shitRun.model.entity.Toilet;
+import gal.usc.etse.es.shitRun.ratelimit.RateLimitingInterceptor;
+import gal.usc.etse.es.shitRun.ratelimit.RateLimitingService;
 import gal.usc.etse.es.shitRun.service.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,6 +21,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
@@ -113,8 +117,42 @@ class PublicReadSecurityTest {
         mvc.perform(post("/images/photo.png")).andExpect(status().isUnauthorized());
     }
 
+    @Test void writeQuotasFollowTheAuthenticatedUserAcrossToilets() throws Exception {
+        var alice = user("alice").authorities(new SimpleGrantedAuthority("review:create"),
+                new SimpleGrantedAuthority("toilet_image:create"));
+        var bob = user("bob").authorities(new SimpleGrantedAuthority("review:create"));
+        var users = context.getBean(UserService.class);
+        when(users.loadUserByUsername(anyString()))
+                .thenReturn(new gal.usc.etse.es.shitRun.model.entity.User().setUuid(ID));
+        when(context.getBean(ReviewService.class).create(any(), any(), any()))
+                .thenReturn(ReviewDto.from(new Review().setId(ID)));
+
+        for (int remaining = 9; remaining >= 0; remaining--) {
+            mvc.perform(post("/toilets/{id}/reviews", ID).with(alice).contentType("application/json").content(FORM))
+                    .andExpect(status().isCreated())
+                    .andExpect(header().string("X-Rate-Limit-Remaining", Integer.toString(remaining)));
+        }
+        var otherToilet = UUID.randomUUID();
+        mvc.perform(post("/toilets/{id}/reviews", otherToilet).with(alice).contentType("application/json").content(FORM))
+                .andExpect(status().isTooManyRequests());
+        mvc.perform(post("/toilets/{id}/reviews", otherToilet).with(bob).contentType("application/json").content(FORM))
+                .andExpect(status().isCreated()).andExpect(header().string("X-Rate-Limit-Remaining", "9"));
+
+        var image = new MockMultipartFile("file", "photo.png", "image/png", new byte[]{1});
+        for (int remaining = 4; remaining >= 0; remaining--) {
+            mvc.perform(multipart("/toilets/{id}/images", ID).file(image).with(alice))
+                    .andExpect(status().isCreated())
+                    .andExpect(header().string("X-Rate-Limit-Remaining", Integer.toString(remaining)));
+        }
+        mvc.perform(multipart("/toilets/{id}/images", otherToilet).file(image).with(alice))
+                .andExpect(status().isTooManyRequests());
+        mvc.perform(get("/toilets/{id}/images", ID)).andExpect(status().isOk())
+                .andExpect(header().doesNotExist("X-Rate-Limit-Remaining"));
+    }
+
     @Configuration @EnableWebMvc @EnableWebSecurity
-    @Import({SecurityConfiguration.class, ToiletController.class, ReviewController.class,
+    @Import({SecurityConfiguration.class, WebMvcConfig.class, RateLimitingInterceptor.class, RateLimitingService.class,
+            ToiletController.class, ReviewController.class,
             ToiletImageController.class, ErrorController.class})
     static class Config {
         @Bean static ApplicationConversionService conversionService() { return new ApplicationConversionService(); }

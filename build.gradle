@@ -28,6 +28,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.springframework.boot:spring-boot-starter-cache'
     implementation 'com.github.ben-manes.caffeine:caffeine'
+    implementation 'com.bucket4j:bucket4j_jdk17-core:8.16.0'
     implementation 'org.springframework.boot:spring-boot-starter-hateoas'
     implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
     implementation 'com.github.java-json-tools:json-patch:1.13'

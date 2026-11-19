@@ -2,6 +2,7 @@ package gal.usc.etse.es.shitRun.controller;
 
 import gal.usc.etse.es.shitRun.model.dto.ToiletImageDto;
 import gal.usc.etse.es.shitRun.model.entity.User;
+import gal.usc.etse.es.shitRun.ratelimit.RateLimited;
 import gal.usc.etse.es.shitRun.service.ToiletImageService;
 import gal.usc.etse.es.shitRun.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,6 +36,7 @@ public class ToiletImageController {
 
     @PostMapping(path = "toilets/{toiletId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('toilet_image:create')")
+    @RateLimited(perMinute = 5, perDay = 50)
     @Operation(summary = "Upload photo", description = "Upload a photo for a toilet, granting user gamification points")
     public ResponseEntity<ToiletImageDto> upload(
             @PathVariable UUID toiletId,

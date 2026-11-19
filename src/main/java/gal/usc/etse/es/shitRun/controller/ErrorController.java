@@ -4,6 +4,7 @@ import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
 import gal.usc.etse.es.shitRun.exception.DuplicateUserException;
 import gal.usc.etse.es.shitRun.exception.InvalidRefreshTokenException;
 import gal.usc.etse.es.shitRun.exception.InvalidReviewPatchException;
+import gal.usc.etse.es.shitRun.exception.RateLimitExceededException;
 import gal.usc.etse.es.shitRun.exception.ReviewNotFoundException;
 import gal.usc.etse.es.shitRun.exception.ToiletNotFoundException;
 import io.jsonwebtoken.JwtException;
@@ -11,9 +12,11 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.ErrorResponse;
@@ -42,6 +45,14 @@ public class ErrorController extends ResponseEntityExceptionHandler {
         error.setTitle(title);
         error.setType(MvcUriComponentsBuilder.fromController(ErrorController.class).pathSegment("error", type).build().toUri());
         return ErrorResponse.builder(ex, error).build();
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ProblemDetail> handle(RateLimitExceededException ex) {
+        var error = problem(ex, HttpStatus.TOO_MANY_REQUESTS, "Too many requests", ex.getMessage(), "rate-limit-exceeded");
+        return ResponseEntity.status(error.getStatusCode())
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.getRetryAfterSeconds()))
+                .body(error.getBody());
     }
 
     @ExceptionHandler(InvalidReviewPatchException.class)

@@ -1,8 +1,11 @@
 package gal.usc.etse.es.shitRun.controller;
 
 import gal.usc.etse.es.shitRun.configuration.SecurityConfiguration;
+import gal.usc.etse.es.shitRun.configuration.WebMvcConfig;
 import gal.usc.etse.es.shitRun.filter.JWTFilter;
 import gal.usc.etse.es.shitRun.model.dto.User;
+import gal.usc.etse.es.shitRun.ratelimit.RateLimitingInterceptor;
+import gal.usc.etse.es.shitRun.ratelimit.RateLimitingService;
 import gal.usc.etse.es.shitRun.service.*;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.Cookie;
@@ -31,6 +34,7 @@ import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.matchesPattern;
 
 class AuthenticationFlowTest {
     private AnnotationConfigWebApplicationContext context;
@@ -86,8 +90,42 @@ class AuthenticationFlowTest {
         mvc.perform(post("/auth/register").contentType("application/json").content("{}"))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test void authLimitsArePerSocketAddressAndOperation() throws Exception {
+        String credentials = """
+                {"username":"alice","password":"test-only","email":"alice@example.test"}
+                """;
+        for (int remaining = 4; remaining >= 0; remaining--) {
+            mvc.perform(post("/auth/login").contentType("application/json").content(credentials))
+                    .andExpect(status().isNoContent())
+                    .andExpect(header().string("X-Rate-Limit-Remaining", Integer.toString(remaining)));
+        }
+        mvc.perform(post("/auth/login").contentType("application/json").content(credentials)
+                        .header("X-Forwarded-For", "192.0.2.12").header("Forwarded", "for=192.0.2.12"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.status").value(429))
+                .andExpect(header().string("Retry-After", matchesPattern("[1-9][0-9]*")))
+                .andExpect(header().doesNotExist("X-Rate-Limit-Remaining"));
+        mvc.perform(post("/auth/login").contentType("application/json").content(credentials)
+                        .with(request -> { request.setRemoteAddr("192.0.2.12"); return request; }))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string("X-Rate-Limit-Remaining", "4"));
+        verify(auth, times(6)).login(any(User.class));
+
+        when(context.getBean(UserService.class).create(any())).thenReturn(user);
+        for (int remaining = 2; remaining >= 0; remaining--) {
+            mvc.perform(post("/auth/register").contentType("application/json").content(credentials))
+                    .andExpect(status().isCreated())
+                    .andExpect(header().string("X-Rate-Limit-Remaining", Integer.toString(remaining)));
+        }
+        mvc.perform(post("/auth/register").contentType("application/json").content(credentials))
+                .andExpect(status().isTooManyRequests());
+    }
+
     @Configuration @EnableWebMvc @EnableWebSecurity
-    @Import({SecurityConfiguration.class, AuthenticationController.class, ErrorController.class, Protected.class})
+    @Import({SecurityConfiguration.class, WebMvcConfig.class, RateLimitingInterceptor.class, RateLimitingService.class,
+            AuthenticationController.class, ErrorController.class, Protected.class})
     static class Config {
         @Bean static ApplicationConversionService conversionService() { return new ApplicationConversionService(); }
         @Bean AuthenticationService authentication() {

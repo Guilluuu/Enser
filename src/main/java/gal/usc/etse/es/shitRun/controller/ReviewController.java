@@ -2,6 +2,7 @@ package gal.usc.etse.es.shitRun.controller;
 
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
 import gal.usc.etse.es.shitRun.model.entity.User;
+import gal.usc.etse.es.shitRun.ratelimit.RateLimited;
 import gal.usc.etse.es.shitRun.service.ReviewService;
 import gal.usc.etse.es.shitRun.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,6 +30,7 @@ public class ReviewController {
 
     @PostMapping(path = "toilets/{toiletId}/reviews", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('review:create')")
+    @RateLimited(perMinute = 10, perDay = 100)
     @Operation(summary = "Submit a review", description = "Rate and review a toilet, updating its average stars, tier, and gaining user XP")
     public ResponseEntity<ReviewDto> create(
             @PathVariable UUID toiletId,
