@@ -8,7 +8,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,7 +23,6 @@ public class AchievementController {
     private final AchievementService achievementService;
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('achievement:read')")
     @Operation(summary = "List all achievements", description = "Get full catalogue of achievements available to unlock")
     public ResponseEntity<List<AchievementDto>> getAll() {
         return ResponseEntity.ok(achievementService.getAll());

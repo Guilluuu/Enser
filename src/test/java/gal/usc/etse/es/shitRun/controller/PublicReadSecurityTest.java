@@ -79,7 +79,8 @@ class PublicReadSecurityTest {
     @ParameterizedTest
     @ValueSource(strings = {"/toilets", "/toilets/map?minLat=42&maxLat=43&minLng=-9&maxLng=-8",
             "/toilets/{id}", "/toilets/month?city=Santiago", "/toilets/{id}/reviews",
-            "/toilets/{id}/reviews/cursor", "/toilets/{id}/images", "/reviews/{id}", "/images/photo.png"})
+            "/toilets/{id}/reviews/cursor", "/toilets/{id}/images", "/reviews/{id}", "/images/photo.png",
+            "/achievements"})
     void readsWorkWithoutAuthenticationOrReadAuthorities(String route) throws Exception {
         mvc.perform(get(route, ID)).andExpect(status().isOk());
         mvc.perform(get(route, ID).with(user("no-permissions").authorities(List.of())))
@@ -153,7 +154,7 @@ class PublicReadSecurityTest {
     @Configuration @EnableWebMvc @EnableWebSecurity
     @Import({SecurityConfiguration.class, WebMvcConfig.class, RateLimitingInterceptor.class, RateLimitingService.class,
             ToiletController.class, ReviewController.class,
-            ToiletImageController.class, ErrorController.class})
+            ToiletImageController.class, AchievementController.class, ErrorController.class})
     static class Config {
         @Bean static ApplicationConversionService conversionService() { return new ApplicationConversionService(); }
         @Bean AuthenticationService authentication() {
@@ -165,6 +166,7 @@ class PublicReadSecurityTest {
         @Bean ReviewService reviews() { return mock(ReviewService.class); }
         @Bean ToiletImageService images() { return mock(ToiletImageService.class); }
         @Bean UserService users() { return mock(UserService.class); }
+        @Bean AchievementService achievements() { return mock(AchievementService.class); }
         @Bean JWTFilter filter(AuthenticationService service, @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
             return new JWTFilter(service, errors);
         }

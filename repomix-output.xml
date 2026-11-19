@@ -236,133 +236,6 @@ settings.gradle
 <files>
 This section contains the contents of the repository's files.
 
-<file path="src/main/java/gal/usc/etse/es/shitRun/listener/ThumbnailEventListener.java">
-package gal.usc.etse.es.shitRun.listener;
-
-import gal.usc.etse.es.shitRun.event.ToiletImageUploadedEvent;
-import gal.usc.etse.es.shitRun.service.ThumbnailService;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Async;
-import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
-
-import java.io.IOException;
-
-@Slf4j
-@Component
-@RequiredArgsConstructor
-public class ThumbnailEventListener {
-    private final ThumbnailService thumbnails;
-
-    @Async("thumbnailExecutor")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onToiletImageUploaded(ToiletImageUploadedEvent event) {
-        try {
-            thumbnails.generate(event.imageId());
-        } catch (IOException | RuntimeException failure) {
-            log.warn("Cannot generate thumbnail for {}", event.imageId(), failure);
-        }
-    }
-}
-</file>
-
-<file path="src/main/java/gal/usc/etse/es/shitRun/service/ThumbnailService.java">
-package gal.usc.etse.es.shitRun.service;
-
-import gal.usc.etse.es.shitRun.repository.ToiletImageRepository;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-
-import javax.imageio.ImageIO;
-import javax.imageio.stream.FileImageInputStream;
-import java.awt.RenderingHints;
-import java.awt.image.BufferedImage;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.UUID;
-
-@Service
-@RequiredArgsConstructor
-public class ThumbnailService {
-    private static final int MAX_EDGE = 400;
-    private static final int MAX_SOURCE_EDGE = 16_384;
-    private static final long MAX_SOURCE_PIXELS = 32_000_000;
-
-    private final ToiletImageRepository images;
-    private final ToiletImageService storage;
-
-    static String thumbnailFilename(String filename) {
-        return filename + ".thumb.png";
-    }
-
-    public void generate(UUID imageId) throws IOException {
-        var image = images.findById(imageId).orElse(null);
-        if (image == null) return;
-        String filename = storage.localFilename(image.getImageUrl());
-        if (filename == null) return;
-        Path source = storage.findReadableImage(filename);
-        if (source == null) throw new IOException("Original image is missing");
-
-        String thumbnail = thumbnailFilename(filename);
-        if (storage.findReadableImage(thumbnail) != null) return;
-        BufferedImage scaled = scale(source);
-        if (scaled == null) return;
-
-        Path temporary = Files.createTempFile(source.getParent(), ".thumbnail-", ".tmp");
-        try {
-            if (!ImageIO.write(scaled, "png", temporary.toFile())) {
-                throw new IOException("No PNG writer is available");
-            }
-            Files.move(temporary, source.resolveSibling(thumbnail), StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(temporary);
-        }
-    }
-
-    private BufferedImage scale(Path source) throws IOException {
-        try (var input = new FileImageInputStream(source.toFile())) {
-            var readers = ImageIO.getImageReaders(input);
-            if (!readers.hasNext()) return null;
-            var reader = readers.next();
-            try {
-                reader.setInput(input, true, true);
-                int width = reader.getWidth(0);
-                int height = reader.getHeight(0);
-                int longestEdge = Math.max(width, height);
-                if (width <= 0 || height <= 0 || longestEdge > MAX_SOURCE_EDGE
-                        || (long) width * height > MAX_SOURCE_PIXELS) {
-                    throw new IOException("Image dimensions exceed the thumbnail processing limit");
-                }
-
-                double ratio = Math.min(1.0, (double) MAX_EDGE / longestEdge);
-                var params = reader.getDefaultReadParam();
-                int subsampling = Math.max(1, longestEdge / MAX_EDGE);
-                params.setSourceSubsampling(subsampling, subsampling, 0, 0);
-                BufferedImage decoded = reader.read(0, params);
-
-                int targetWidth = Math.max(1, (int) Math.round(width * ratio));
-                int targetHeight = Math.max(1, (int) Math.round(height * ratio));
-                var scaled = new BufferedImage(targetWidth, targetHeight, BufferedImage.TYPE_INT_ARGB);
-                var graphics = scaled.createGraphics();
-                try {
-                    graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                    graphics.drawImage(decoded, 0, 0, targetWidth, targetHeight, null);
-                } finally {
-                    graphics.dispose();
-                }
-                return scaled;
-            } finally {
-                reader.dispose();
-            }
-        }
-    }
-}
-</file>
-
 <file path=".codegraph/.gitignore">
 # CodeGraph data files — local to each machine, not for committing.
 # Ignore everything in .codegraph/ except this file itself, so transient
@@ -829,443 +702,6 @@ function ToggleChip({
       <span className={checked ? 'text-zinc-300' : 'text-zinc-400'}>{icon}</span>
       <span className="truncate">{label}</span>
     </button>
-  );
-}
-</file>
-
-<file path="frontend/src/components/toilet/ToiletSheet.tsx">
-import React, { useState } from 'react';
-import {
-  Toilet,
-  Review,
-  ToiletImage,
-} from '../../types';
-import {
-  X,
-  Star,
-  MessageSquarePlus,
-  Check,
-  MapPin,
-  Calendar,
-  Layers,
-  Droplets,
-  Wind,
-  Accessibility,
-  Eye,
-  Baby,
-  Smile,
-  Crown,
-  Plus,
-} from 'lucide-react';
-import { getTierBadgeClasses } from '../../lib/utils';
-
-interface ToiletSheetProps {
-  toilet: Toilet | null;
-  reviews: Review[];
-  currentUserId?: string;
-  currentUserReview?: Review;
-  isOpeningReview: boolean;
-  onEditReview: (review: Review) => void;
-  images: ToiletImage[];
-  isLoadingReviews: boolean;
-  isReviewsError: boolean;
-  isFetchNextPageError: boolean;
-  isFetchingReviews: boolean;
-  hasMoreReviews: boolean;
-  isLoadingMoreReviews: boolean;
-  onLoadMoreReviews: () => void;
-  onRetryReviews: () => void;
-  isLoadingImages: boolean;
-  onClose: () => void;
-  onOpenReviewModal: () => void;
-  onUploadImage: (file: File) => void;
-  isUploadingImage: boolean;
-}
-
-export const ToiletSheet: React.FC<ToiletSheetProps> = ({
-  toilet,
-  reviews,
-  currentUserId,
-  currentUserReview,
-  isOpeningReview,
-  onEditReview,
-  images,
-  isLoadingReviews,
-  isReviewsError,
-  isFetchNextPageError,
-  isFetchingReviews,
-  hasMoreReviews,
-  isLoadingMoreReviews,
-  onLoadMoreReviews,
-  onRetryReviews,
-  isLoadingImages,
-  onClose,
-  onOpenReviewModal,
-  onUploadImage,
-  isUploadingImage,
-}) => {
-  const [activeTab, setActiveTab] = useState<'info' | 'reviews' | 'photos'>('info');
-
-  if (!toilet) return null;
-
-  const latestReview = reviews[0];
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      onUploadImage(e.target.files[0]);
-    }
-  };
-
-  return (
-    <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col justify-end max-w-2xl mx-auto pointer-events-none transition-all duration-300">
-      <div className="bg-white/95 backdrop-blur-2xl rounded-t-3xl shadow-[0_-12px_48px_rgba(0,0,0,0.12)] border-t border-black/5 pointer-events-auto max-h-[85vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-300">
-        {/* Grab Handle */}
-        <div className="w-full flex justify-center pt-3 pb-1 cursor-grab">
-          <div className="w-9 h-1 bg-zinc-300 rounded-full" />
-        </div>
-
-        {/* Header */}
-        <div className="px-6 py-3.5 flex items-start justify-between border-b border-zinc-100">
-          <div>
-            <div className="flex items-center gap-2 mb-1.5">
-              <span className={`text-[11px] px-2.5 py-0.5 rounded-full border ${getTierBadgeClasses(toilet.tier)}`}>
-                {toilet.tier}
-              </span>
-              {toilet.hasGoldenCrown && (
-                <span className="flex items-center gap-1 text-[11px] bg-amber-50 text-amber-800 font-medium px-2.5 py-0.5 rounded-full border border-amber-200">
-                  <Crown className="w-3 h-3 fill-amber-500 text-amber-500" />
-                  Baño del Mes
-                </span>
-              )}
-            </div>
-            <h2 className="text-xl font-bold tracking-tight text-zinc-900">
-              Baño Público en {toilet.city}
-            </h2>
-            <p className="text-xs text-zinc-500 flex items-center gap-1 mt-0.5 font-normal">
-              <MapPin className="w-3.5 h-3.5 text-zinc-400" />
-              {toilet.latitude.toFixed(4)}, {toilet.longitude.toFixed(4)}
-            </p>
-          </div>
-
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-500 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Rating Score Banner */}
-        <div className="px-6 py-3 bg-zinc-50/70 flex items-center justify-between border-b border-zinc-100">
-          <div className="flex items-center gap-3">
-            <div className="flex items-baseline gap-1">
-              <span className="text-2xl font-bold text-zinc-900 tracking-tight">
-                {toilet.averageStars > 0 ? toilet.averageStars.toFixed(1) : '—'}
-              </span>
-              <span className="text-xs text-zinc-400 font-normal">/ 5.0</span>
-            </div>
-            <div className="flex items-center gap-0.5">
-              {[1, 2, 3, 4, 5].map((i) => (
-                <Star
-                  key={i}
-                  className={`w-3.5 h-3.5 ${
-                    i <= Math.round(toilet.averageStars)
-                      ? 'fill-amber-400 text-amber-400'
-                      : 'text-zinc-200 fill-zinc-200'
-                  }`}
-                />
-              ))}
-            </div>
-            <span className="text-xs text-zinc-500 font-normal">
-              ({reviews.length}{hasMoreReviews ? '+' : ''} {reviews.length === 1 ? 'opinión' : 'opiniones'})
-            </span>
-          </div>
-
-          <button
-            onClick={onOpenReviewModal}
-            disabled={isOpeningReview}
-            className="flex items-center gap-1.5 bg-zinc-900 hover:bg-black active:scale-95 text-white text-xs font-medium px-3.5 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
-          >
-            <MessageSquarePlus className="w-3.5 h-3.5" />
-            {isOpeningReview ? 'Cargando...' : currentUserReview ? 'Editar mi reseña' : 'Valorar'}
-          </button>
-        </div>
-
-        {/* Segmented Control (iOS style tabs) */}
-        <div className="px-6 pt-3 pb-2 bg-white">
-          <div className="bg-zinc-100/80 p-1 rounded-xl flex items-center gap-1 text-xs font-medium">
-            <button
-              onClick={() => setActiveTab('info')}
-              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
-                activeTab === 'info'
-                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              Servicios
-            </button>
-            <button
-              onClick={() => setActiveTab('reviews')}
-              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
-                activeTab === 'reviews'
-                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              Opiniones ({reviews.length}{hasMoreReviews ? '+' : ''})
-            </button>
-            <button
-              onClick={() => setActiveTab('photos')}
-              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
-                activeTab === 'photos'
-                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              Fotos ({images.length})
-            </button>
-          </div>
-        </div>
-
-        {/* Scrollable Content Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
-          {/* TAB: INFO / FEATURES */}
-          {activeTab === 'info' && (
-            <div className="space-y-5">
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">
-                  Equipamiento disponible
-                </h3>
-
-                {latestReview ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    <FeatureBadge
-                      label="Papel higiénico"
-                      active={latestReview.hasPaper}
-                      icon={<Layers className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Accesible"
-                      active={latestReview.isAccessible}
-                      icon={<Accessibility className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Espejo"
-                      active={latestReview.hasMirror}
-                      icon={<Eye className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Secador"
-                      active={latestReview.hasDryer}
-                      icon={<Wind className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Duchas"
-                      active={latestReview.hasShowers}
-                      icon={<Droplets className="w-4 h-4" />}
-                    />
-                    <FeatureBadge
-                      label="Cambiador"
-                      active={latestReview.hasDiaperTable}
-                      icon={<Baby className="w-4 h-4" />}
-                    />
-                  </div>
-                ) : (
-                  <div className="bg-zinc-50 rounded-2xl p-4 text-center text-xs text-zinc-500 border border-zinc-100">
-                    Aún no hay características reportadas. ¡Sé el primero en valorarlo!
-                  </div>
-                )}
-              </div>
-
-              {/* Cleaning and smell score cards */}
-              {latestReview && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-zinc-50 p-3.5 rounded-2xl border border-zinc-100">
-                    <div className="flex items-center justify-between text-xs mb-2">
-                      <span className="font-medium text-zinc-700 flex items-center gap-1.5">
-                        <Smile className="w-3.5 h-3.5 text-zinc-500" /> Limpieza
-                      </span>
-                      <span className="font-semibold text-zinc-900">{latestReview.cleanScore}/5</span>
-                    </div>
-                    <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-zinc-900 h-full rounded-full transition-all"
-                        style={{ width: `${(latestReview.cleanScore / 5) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="bg-zinc-50 p-3.5 rounded-2xl border border-zinc-100">
-                    <div className="flex items-center justify-between text-xs mb-2">
-                      <span className="font-medium text-zinc-700 flex items-center gap-1.5">
-                        <Wind className="w-3.5 h-3.5 text-zinc-500" /> Olor
-                      </span>
-                      <span className="font-semibold text-zinc-900">{latestReview.smellScore}/5</span>
-                    </div>
-                    <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-zinc-900 h-full rounded-full transition-all"
-                        style={{ width: `${(latestReview.smellScore / 5) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB: REVIEWS */}
-          {activeTab === 'reviews' && (
-            <div className="space-y-3">
-              {isLoadingReviews ? (
-                <div className="text-center py-8 text-zinc-400 text-xs animate-pulse">
-                  Cargando opiniones...
-                </div>
-              ) : reviews.length === 0 && !isReviewsError ? (
-                <div className="text-center py-10 bg-zinc-50 rounded-2xl border border-dashed border-zinc-200">
-                  <p className="text-zinc-500 text-xs">Este baño todavía no tiene opiniones.</p>
-                  <button
-                    onClick={onOpenReviewModal}
-                    disabled={isOpeningReview}
-                    className="mt-2 text-xs text-zinc-900 font-semibold hover:underline"
-                  >
-                    Escribe la primera opinión
-                  </button>
-                </div>
-              ) : (
-                reviews.map((r) => (
-                  <div key={r.id} className="bg-zinc-50/60 p-4 rounded-2xl space-y-2 border border-zinc-100">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-full bg-zinc-200 text-zinc-700 font-semibold text-xs flex items-center justify-center">
-                          {r.username ? r.username.charAt(0).toUpperCase() : 'U'}
-                        </div>
-                        <span className="text-xs font-semibold text-zinc-800">{r.username}</span>
-                      </div>
-                      <div className="flex items-center gap-0.5">
-                        {[1, 2, 3, 4, 5].map((i) => (
-                          <Star
-                            key={i}
-                            className={`w-3 h-3 ${
-                              i <= r.stars
-                                ? 'fill-amber-400 text-amber-400'
-                                : 'text-zinc-200 fill-zinc-200'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    {currentUserId && r.userId === currentUserId && (
-                      <button type="button" onClick={() => onEditReview(r)} disabled={isOpeningReview}
-                        className="text-xs font-medium text-zinc-700 hover:underline disabled:opacity-50">
-                        Editar
-                      </button>
-                    )}
-                    {r.opinionText && (
-                      <p className="text-xs text-zinc-600 leading-relaxed font-normal">{r.opinionText}</p>
-                    )}
-                    <div className="text-[10px] text-zinc-400 flex items-center gap-1 pt-1">
-                      <Calendar className="w-3 h-3" />
-                      {new Date(r.createdAt).toLocaleDateString()}
-                    </div>
-                  </div>
-                ))
-              )}
-              {isReviewsError && (
-                <div role="alert" className="text-center text-xs text-red-600 py-3">
-                  <p>{isFetchNextPageError ? 'No se han podido cargar más opiniones.' : 'No se han podido actualizar las opiniones.'}</p>
-                  {!isFetchNextPageError && (
-                    <button type="button" onClick={onRetryReviews} disabled={isFetchingReviews}
-                      className="mt-2 font-semibold hover:underline disabled:opacity-50">
-                      Reintentar
-                    </button>
-                  )}
-                </div>
-              )}
-              {hasMoreReviews && (
-                <button type="button" onClick={onLoadMoreReviews} disabled={isFetchingReviews}
-                  className="w-full rounded-xl bg-zinc-900 px-4 py-3 text-xs font-medium text-white hover:bg-black disabled:opacity-50 disabled:cursor-wait cursor-pointer">
-                  {isLoadingMoreReviews ? 'Cargando opiniones...' : 'Cargar más opiniones'}
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* TAB: PHOTOS */}
-          {activeTab === 'photos' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-2.5">
-                {/* Upload action box as first tile (iOS Photos style) */}
-                <label className="aspect-square rounded-2xl border border-dashed border-zinc-300 hover:border-zinc-500 hover:bg-zinc-50 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors text-zinc-500 hover:text-zinc-900">
-                  <div className="w-7 h-7 rounded-full bg-zinc-100 flex items-center justify-center">
-                    <Plus className="w-4 h-4" />
-                  </div>
-                  <span className="text-[11px] font-medium">
-                    {isUploadingImage ? 'Subiendo...' : 'Añadir foto'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    disabled={isUploadingImage}
-                    className="hidden"
-                  />
-                </label>
-
-                {images.map((img) => (
-                  <div
-                    key={img.id}
-                    className="aspect-square rounded-2xl overflow-hidden bg-zinc-100 border border-zinc-200/50 shadow-xs relative group"
-                  >
-                    <img
-                      key={img.thumbnailUrl || img.imageUrl}
-                      src={img.thumbnailUrl || img.imageUrl}
-                      onError={({ currentTarget }) => {
-                        if (currentTarget.getAttribute('src') !== img.imageUrl) {
-                          currentTarget.src = img.imageUrl;
-                        }
-                      }}
-                      alt="Foto de baño"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                    />
-                  </div>
-                ))}
-              </div>
-
-              {images.length === 0 && !isLoadingImages && (
-                <p className="text-center text-[11px] text-zinc-400 pt-2">
-                  No hay fotos todavía. Añade una para compartir el estado del baño (+5 pts).
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-};
-
-function FeatureBadge({
-  label,
-  active,
-  icon,
-}: {
-  label: string;
-  active: boolean;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div
-      className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-medium transition-all ${
-        active
-          ? 'bg-zinc-50 border-zinc-200 text-zinc-900'
-          : 'bg-zinc-50/40 border-transparent text-zinc-400 opacity-60'
-      }`}
-    >
-      <div className={active ? 'text-zinc-700' : 'text-zinc-400'}>{icon}</div>
-      <span className="truncate">{label}</span>
-      {active && <Check className="w-3 h-3 text-emerald-600 ml-auto" />}
-    </div>
   );
 }
 </file>
@@ -1831,7 +1267,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -1847,7 +1282,6 @@ public class AchievementController {
     private final AchievementService achievementService;
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('achievement:read')")
     @Operation(summary = "List all achievements", description = "Get full catalogue of achievements available to unlock")
     public ResponseEntity<List<AchievementDto>> getAll() {
         return ResponseEntity.ok(achievementService.getAll());
@@ -2011,6 +1445,38 @@ public class GamificationEventListener {
 }
 </file>
 
+<file path="src/main/java/gal/usc/etse/es/shitRun/listener/ThumbnailEventListener.java">
+package gal.usc.etse.es.shitRun.listener;
+
+import gal.usc.etse.es.shitRun.event.ToiletImageUploadedEvent;
+import gal.usc.etse.es.shitRun.service.ThumbnailService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.io.IOException;
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class ThumbnailEventListener {
+    private final ThumbnailService thumbnails;
+
+    @Async("thumbnailExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onToiletImageUploaded(ToiletImageUploadedEvent event) {
+        try {
+            thumbnails.generate(event.imageId());
+        } catch (IOException | RuntimeException failure) {
+            log.warn("Cannot generate thumbnail for {}", event.imageId(), failure);
+        }
+    }
+}
+</file>
+
 <file path="src/main/java/gal/usc/etse/es/shitRun/model/dto/AchievementDto.java">
 package gal.usc.etse.es.shitRun.model.dto;
 
@@ -2094,40 +1560,6 @@ public record ReviewDto(
                 review.isHasDiaperTable(),
                 review.isHasBenches(),
                 review.getCreatedAt()
-        );
-    }
-}
-</file>
-
-<file path="src/main/java/gal/usc/etse/es/shitRun/model/dto/ToiletImageDto.java">
-package gal.usc.etse.es.shitRun.model.dto;
-
-import com.fasterxml.jackson.annotation.JsonInclude;
-import gal.usc.etse.es.shitRun.model.entity.ToiletImage;
-
-import java.time.LocalDateTime;
-import java.util.UUID;
-
-public record ToiletImageDto(
-        UUID id,
-        UUID toiletId,
-        UUID userId,
-        String imageUrl,
-        LocalDateTime createdAt,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String thumbnailUrl
-) {
-    public static ToiletImageDto from(ToiletImage image) {
-        return from(image, null);
-    }
-
-    public static ToiletImageDto from(ToiletImage image, String thumbnailUrl) {
-        return new ToiletImageDto(
-                image.getId(),
-                image.getToilet() != null ? image.getToilet().getId() : null,
-                image.getUser() != null ? image.getUser().getUuid() : null,
-                image.getImageUrl(),
-                image.getCreatedAt(),
-                thumbnailUrl
         );
     }
 }
@@ -2839,41 +2271,97 @@ public class ReviewPatch {
 }
 </file>
 
-<file path="src/main/java/gal/usc/etse/es/shitRun/ShitRunApplication.java">
-package gal.usc.etse.es.shitRun;
+<file path="src/main/java/gal/usc/etse/es/shitRun/service/ThumbnailService.java">
+package gal.usc.etse.es.shitRun.service;
 
-import org.springframework.boot.SpringApplication;
-import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.cache.annotation.EnableCaching;
-import org.springframework.context.annotation.Bean;
-import org.springframework.data.web.config.EnableSpringDataWebSupport;
-import org.springframework.hateoas.config.EnableHypermediaSupport;
+import gal.usc.etse.es.shitRun.repository.ToiletImageRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
 
-import org.springframework.scheduling.annotation.EnableAsync;
-import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.FileImageInputStream;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.UUID;
 
-import static org.springframework.data.web.config.EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO;
+@Service
+@RequiredArgsConstructor
+public class ThumbnailService {
+    private static final int MAX_EDGE = 400;
+    private static final int MAX_SOURCE_EDGE = 16_384;
+    private static final long MAX_SOURCE_PIXELS = 32_000_000;
 
-@SpringBootApplication
-@EnableCaching
-@EnableAsync
-@EnableScheduling
-@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)
-@EnableHypermediaSupport(type = EnableHypermediaSupport.HypermediaType.HAL)
-public class ShitRunApplication {
-    public static void main(String[] args) {
-        SpringApplication.run(ShitRunApplication.class, args);
+    private final ToiletImageRepository images;
+    private final ToiletImageService storage;
+
+    static String thumbnailFilename(String filename) {
+        return filename + ".thumb.png";
     }
 
-    @Bean(defaultCandidate = false)
-    ThreadPoolTaskExecutor thumbnailExecutor() {
-        var executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(1);
-        executor.setMaxPoolSize(1);
-        executor.setQueueCapacity(32);
-        executor.setThreadNamePrefix("thumbnail-");
-        return executor;
+    public void generate(UUID imageId) throws IOException {
+        var image = images.findById(imageId).orElse(null);
+        if (image == null) return;
+        String filename = storage.localFilename(image.getImageUrl());
+        if (filename == null) return;
+        Path source = storage.findReadableImage(filename);
+        if (source == null) throw new IOException("Original image is missing");
+
+        String thumbnail = thumbnailFilename(filename);
+        if (storage.findReadableImage(thumbnail) != null) return;
+        BufferedImage scaled = scale(source);
+        if (scaled == null) return;
+
+        Path temporary = Files.createTempFile(source.getParent(), ".thumbnail-", ".tmp");
+        try {
+            if (!ImageIO.write(scaled, "png", temporary.toFile())) {
+                throw new IOException("No PNG writer is available");
+            }
+            Files.move(temporary, source.resolveSibling(thumbnail), StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private BufferedImage scale(Path source) throws IOException {
+        try (var input = new FileImageInputStream(source.toFile())) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) return null;
+            var reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                int longestEdge = Math.max(width, height);
+                if (width <= 0 || height <= 0 || longestEdge > MAX_SOURCE_EDGE
+                        || (long) width * height > MAX_SOURCE_PIXELS) {
+                    throw new IOException("Image dimensions exceed the thumbnail processing limit");
+                }
+
+                double ratio = Math.min(1.0, (double) MAX_EDGE / longestEdge);
+                var params = reader.getDefaultReadParam();
+                int subsampling = Math.max(1, longestEdge / MAX_EDGE);
+                params.setSourceSubsampling(subsampling, subsampling, 0, 0);
+                BufferedImage decoded = reader.read(0, params);
+
+                int targetWidth = Math.max(1, (int) Math.round(width * ratio));
+                int targetHeight = Math.max(1, (int) Math.round(height * ratio));
+                var scaled = new BufferedImage(targetWidth, targetHeight, BufferedImage.TYPE_INT_ARGB);
+                var graphics = scaled.createGraphics();
+                try {
+                    graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    graphics.drawImage(decoded, 0, 0, targetWidth, targetHeight, null);
+                } finally {
+                    graphics.dispose();
+                }
+                return scaled;
+            } finally {
+                reader.dispose();
+            }
+        }
     }
 }
 </file>
@@ -3188,358 +2676,6 @@ class GamificationEventListenerTest {
             order.verify(gamification).checkAchievements(userId);
             verifyNoMoreInteractions(gamification);
         }
-    }
-}
-</file>
-
-<file path="src/test/java/gal/usc/etse/es/shitRun/listener/GamificationTransactionTest.java">
-package gal.usc.etse.es.shitRun.listener;
-
-import gal.usc.etse.es.shitRun.ShitRunApplication;
-import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
-import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
-import gal.usc.etse.es.shitRun.model.entity.Achievement;
-import gal.usc.etse.es.shitRun.model.entity.Toilet;
-import gal.usc.etse.es.shitRun.model.entity.ToiletImage;
-import gal.usc.etse.es.shitRun.model.entity.User;
-import gal.usc.etse.es.shitRun.repository.*;
-import gal.usc.etse.es.shitRun.service.*;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Import;
-import org.springframework.core.convert.support.DefaultConversionService;
-import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.orm.jpa.JpaTransactionManager;
-import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
-import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
-import org.springframework.scheduling.annotation.EnableAsync;
-import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.scheduling.config.CronTask;
-import org.springframework.scheduling.config.ScheduledTaskHolder;
-import org.springframework.scheduling.support.CronExpression;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
-import org.springframework.transaction.annotation.EnableTransactionManagement;
-import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
-import tools.jackson.databind.ObjectMapper;
-
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.util.Base64;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
-
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-
-@SpringJUnitConfig(GamificationTransactionTest.Config.class)
-@EnabledIfEnvironmentVariable(named = "ENSER_TEST_DB_URL", matches = ".+")
-class GamificationTransactionTest {
-    @TempDir static Path uploads;
-    @Autowired private ReviewService reviewService;
-    @Autowired private ToiletImageService imageService;
-    @Autowired private UserRepository users;
-    @Autowired private ToiletRepository toilets;
-    @Autowired private ReviewRepository reviews;
-    @Autowired private ToiletImageRepository images;
-    @Autowired private AchievementRepository achievements;
-    @Autowired private UserAchievementRepository unlocked;
-    @Autowired private ObjectMapper mapper;
-    @Autowired private JpaTransactionManager transactionManager;
-    @Autowired private ThreadPoolTaskExecutor thumbnailExecutor;
-    @Autowired private ScheduledTaskHolder scheduledTasks;
-    @MockitoSpyBean private GamificationService gamification;
-    @MockitoSpyBean private ThumbnailService thumbnails;
-    private UUID userId;
-    private UUID toiletId;
-
-    @DynamicPropertySource
-    static void imageDirectory(DynamicPropertyRegistry registry) {
-        registry.add("app.images.upload-dir", () -> uploads.toString());
-    }
-
-    @BeforeEach
-    void seed() {
-        String username = UUID.randomUUID().toString();
-        userId = users.save(new User().setUsername(username).setEmail(username + "@test.invalid")
-                .setPassword("test-only").setCreatedAt(LocalDate.now()).setPoints(45)).getUuid();
-        toiletId = toilets.save(new Toilet().setLatitude(BigDecimal.ONE).setLongitude(BigDecimal.ONE)).getId();
-        if (achievements.findByName("FIRST_REVIEW").isEmpty()) {
-            achievements.save(new Achievement().setName("FIRST_REVIEW"));
-        }
-    }
-
-    @Test
-    void creationAndUploadRewardOnceAndReviewEditsDoNotReward() throws Exception {
-        var review = reviewService.create(toiletId, reviewInput(), userId);
-        assertRewardState(55, 1, 1);
-        assertThrows(DuplicateReviewException.class, () -> reviewService.create(toiletId, reviewInput(), userId));
-        reviewService.update(review.id(), reviewInput(), userId);
-        reviewService.patch(review.id(), mapper.readTree("""
-                [{"op":"replace","path":"/opinionText","value":"Editada"}]
-                """), userId);
-        assertEquals("Editada", reviews.findById(review.id()).orElseThrow().getOpinionText());
-        assertEquals(1, reviews.countByUserUuid(userId));
-        assertRewardState(55, 1, 1);
-
-        var image = imageService.upload(toiletId, userId, imageFile());
-        assertTrue(images.existsById(image.id()));
-        assertTrue(Files.isRegularFile(uploads.resolve(Path.of(image.imageUrl()).getFileName())));
-        assertRewardState(60, 1, 1);
-        waitForThumbnails();
-    }
-
-    @Test
-    void rewardFailureRollsBackReviewStatsPointsLevelAndAchievement() {
-        var failure = failAfterCheckingAchievements(55, 1);
-        assertSame(failure, assertThrows(IllegalStateException.class,
-                () -> reviewService.create(toiletId, reviewInput(), userId)));
-
-        assertEquals(0, reviews.countByUserUuid(userId));
-        var toilet = toilets.findById(toiletId).orElseThrow();
-        assertEquals(0.0f, toilet.getAverageStars());
-        assertEquals("BRONZE", toilet.getTier());
-        assertRewardState(45, 0, 0);
-    }
-
-    @Test
-    void rewardFailureRollsBackImageAndPointsAndRemovesFile() throws Exception {
-        long filesBefore = uploadedFileCount();
-        var failure = failAfterCheckingAchievements(50, 0);
-        assertSame(failure, assertThrows(IllegalStateException.class,
-                () -> imageService.upload(toiletId, userId, imageFile())));
-
-        assertEquals(0, images.countByUserUuid(userId));
-        assertEquals(filesBefore, uploadedFileCount());
-        assertRewardState(45, 0, 0);
-    }
-
-    @Test
-    void thumbnailsRunOnlyAfterCommitOnAnotherThread() throws Exception {
-        var worker = new AtomicReference<Thread>();
-        doAnswer(invocation -> {
-            worker.set(Thread.currentThread());
-            return invocation.callRealMethod();
-        }).when(thumbnails).generate(any(UUID.class));
-
-        var file = validImageFile();
-        var dto = new TransactionTemplate(transactionManager).execute(status -> {
-            var uploaded = assertDoesNotThrow(() -> imageService.upload(toiletId, userId, file));
-            assertDoesNotThrow(this::waitForThumbnails);
-            assertNull(worker.get());
-            assertNull(imageService.getByToilet(toiletId).getFirst().thumbnailUrl());
-            assertRewardState(50, 1, 0);
-            return uploaded;
-        });
-        waitForThumbnails();
-
-        assertNotNull(worker.get());
-        assertNotSame(Thread.currentThread(), worker.get());
-        assertNull(dto.thumbnailUrl());
-        var listed = imageService.getByToilet(toiletId).getFirst();
-        assertNotNull(listed.thumbnailUrl());
-        Path thumbnail = uploads.resolve(Path.of(listed.thumbnailUrl()).getFileName());
-        try (var input = imageService.loadImageAsResource(thumbnail.getFileName().toString()).getInputStream()) {
-            var scaled = ImageIO.read(input);
-            assertEquals(400, scaled.getWidth());
-            assertEquals(150, scaled.getHeight());
-        }
-        assertArrayEquals(file.getBytes(), Files.readAllBytes(uploads.resolve(Path.of(dto.imageUrl()).getFileName())));
-
-        var modified = Files.getLastModifiedTime(thumbnail);
-        thumbnails.generate(dto.id());
-        assertEquals(modified, Files.getLastModifiedTime(thumbnail));
-    }
-
-    @Test
-    void explicitRollbackNeverDispatchesThumbnail() throws Exception {
-        long filesBefore = uploadedFileCount();
-        var dto = new TransactionTemplate(transactionManager).execute(status -> {
-            var uploaded = assertDoesNotThrow(() -> imageService.upload(toiletId, userId, validImageFile()));
-            status.setRollbackOnly();
-            return uploaded;
-        });
-        waitForThumbnails();
-
-        verify(thumbnails, never()).generate(dto.id());
-        assertFalse(images.existsById(dto.id()));
-        assertEquals(filesBefore, uploadedFileCount());
-        assertRewardState(45, 0, 0);
-    }
-
-    @Test
-    void thumbnailFailurePreservesOriginalAndPhotographerAchievement() throws Exception {
-        if (achievements.findByName("PHOTOGRAPHER_5").isEmpty()) {
-            achievements.save(new Achievement().setName("PHOTOGRAPHER_5"));
-        }
-        for (int i = 0; i < 4; i++) {
-            images.save(new ToiletImage().setToilet(toilets.getReferenceById(toiletId))
-                    .setUser(users.getReferenceById(userId)).setImageUrl("/images/existing-" + i + ".png"));
-        }
-        var broken = imageFile();
-        var uploaded = imageService.upload(toiletId, userId, broken);
-        waitForThumbnails();
-
-        verify(thumbnails).generate(uploaded.id());
-        assertThrows(IOException.class, () -> thumbnails.generate(uploaded.id()));
-        assertArrayEquals(broken.getBytes(),
-                Files.readAllBytes(uploads.resolve(Path.of(uploaded.imageUrl()).getFileName())));
-        assertTrue(imageService.getByToilet(toiletId).stream().allMatch(dto -> dto.thumbnailUrl() == null));
-        assertEquals(5, images.countByUserUuid(userId));
-        assertRewardState(50, 1, 1);
-    }
-
-    @Test
-    void unsupportedFormatIsListedWithItsOriginalUrl() throws Exception {
-        // A valid 1 × 1 lossless WebP.
-        byte[] webp = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA");
-        var file = new MockMultipartFile("file", "test.webp", "image/webp",
-                webp);
-        var uploaded = imageService.upload(toiletId, userId, file);
-        waitForThumbnails();
-
-        verify(thumbnails).generate(uploaded.id());
-        var listed = imageService.getByToilet(toiletId).getFirst();
-        assertEquals(uploaded.imageUrl(), listed.imageUrl());
-        assertNull(listed.thumbnailUrl());
-        assertArrayEquals(file.getBytes(),
-                Files.readAllBytes(uploads.resolve(Path.of(listed.imageUrl()).getFileName())));
-    }
-
-    @Test
-    void scheduledCrownRecalculationPersistsTheWinnerOfEachCity() {
-        assertTrue(ShitRunApplication.class.isAnnotationPresent(EnableScheduling.class));
-        String firstCity = "Santiago " + UUID.randomUUID();
-        String secondCity = "Lugo " + UUID.randomUUID();
-        var firstWinner = saveCandidate(firstCity, 4.9f, true);
-        var firstLoser = saveCandidate(firstCity, 4.0f, true);
-        var secondWinner = saveCandidate(secondCity, 3.5f, false);
-        var secondLoser = saveCandidate(secondCity, 3.0f, true);
-
-        var task = scheduledTasks.getScheduledTasks().stream()
-                .map(scheduled -> scheduled.getTask())
-                .filter(candidate -> candidate.getRunnable().toString().endsWith(".recalculateAllGoldenCrowns"))
-                .map(CronTask.class::cast)
-                .findFirst().orElseThrow();
-        assertEquals("0 0 0 1 * *", task.getExpression());
-        assertEquals(LocalDateTime.of(2026, 12, 1, 0, 0),
-                CronExpression.parse(task.getExpression()).next(LocalDateTime.of(2026, 11, 1, 0, 0)));
-        task.getRunnable().run();
-
-        assertTrue(toilets.findById(firstWinner).orElseThrow().isHasGoldenCrown());
-        assertFalse(toilets.findById(firstLoser).orElseThrow().isHasGoldenCrown());
-        assertTrue(toilets.findById(secondWinner).orElseThrow().isHasGoldenCrown());
-        assertFalse(toilets.findById(secondLoser).orElseThrow().isHasGoldenCrown());
-    }
-
-    private UUID saveCandidate(String city, float stars, boolean crown) {
-        return toilets.save(new Toilet().setLatitude(BigDecimal.ONE).setLongitude(BigDecimal.ONE)
-                .setCity(city).setAverageStars(stars).setHasGoldenCrown(crown)).getId();
-    }
-
-    private void waitForThumbnails() throws Exception {
-        thumbnailExecutor.submit(() -> {}).get(10, TimeUnit.SECONDS);
-    }
-
-    private MockMultipartFile validImageFile() throws Exception {
-        var bytes = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(1200, 450, BufferedImage.TYPE_INT_ARGB), "png", bytes);
-        return new MockMultipartFile("file", "test.png", "image/png", bytes.toByteArray());
-    }
-
-    private IllegalStateException failAfterCheckingAchievements(int points, int achievementCount) {
-        var failure = new IllegalStateException("reward failure");
-        doAnswer(invocation -> {
-            invocation.callRealMethod();
-            assertRewardState(points, 1, achievementCount);
-            throw failure;
-        }).when(gamification).checkAchievements(userId);
-        return failure;
-    }
-
-    private void assertRewardState(int points, int level, int achievementCount) {
-        User user = users.findById(userId).orElseThrow();
-        assertEquals(points, user.getPoints());
-        assertEquals(level, user.getLevel());
-        assertEquals(achievementCount, unlocked.findByUserUuid(userId).size());
-    }
-
-    private long uploadedFileCount() throws Exception {
-        try (var files = Files.list(uploads)) {
-            return files.count();
-        }
-    }
-
-    private ReviewDto reviewInput() {
-        return new ReviewDto(null, null, null, null, 5, "Original", false, false, 3, 3,
-                false, false, false, false, false, null);
-    }
-
-    private MockMultipartFile imageFile() {
-        return new MockMultipartFile("file", "test.png", "image/png", new byte[]{(byte)137, 80, 78, 71, 13, 10, 26, 10});
-    }
-
-    @Configuration(proxyBeanMethods = false)
-    @EnableJpaRepositories(basePackageClasses = UserRepository.class)
-    @EnableTransactionManagement
-    @EnableAsync
-    @EnableScheduling
-    @Import({ReviewService.class, ToiletService.class, ToiletImageService.class, ReviewPatch.class,
-            GamificationService.class, GamificationEventListener.class, ThumbnailService.class, ThumbnailEventListener.class})
-    static class Config {
-        @Bean
-        LocalContainerEntityManagerFactoryBean entityManagerFactory() {
-            String url = System.getenv("ENSER_TEST_DB_URL");
-            assertTrue(url.matches("jdbc:postgresql://(localhost|127\\.0\\.0\\.1):[0-9]+/enser_cursor_test(\\?.*)?"),
-                    "Only a disposable local enser_cursor_test database is allowed");
-            String schema = "gamification_" + UUID.randomUUID().toString().replace("-", "");
-            var factory = new LocalContainerEntityManagerFactoryBean();
-            factory.setDataSource(new DriverManagerDataSource(url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema));
-            factory.setPackagesToScan(User.class.getPackageName());
-            factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
-            factory.setJpaPropertyMap(Map.of(
-                    "hibernate.hbm2ddl.auto", "create-drop",
-                    "hibernate.default_schema", schema,
-                    "hibernate.hbm2ddl.create_namespaces", "true"));
-            return factory;
-        }
-
-        @Bean JpaTransactionManager transactionManager(jakarta.persistence.EntityManagerFactory factory) {
-            return new JpaTransactionManager(factory);
-        }
-
-        @Bean ThreadPoolTaskExecutor thumbnailExecutor() {
-            var executor = new ThreadPoolTaskExecutor();
-            executor.setThreadNamePrefix("thumbnail-test-");
-            return executor;
-        }
-
-        @Bean static DefaultConversionService conversionService() { return new DefaultConversionService(); }
-        @Bean LocalValidatorFactoryBean validator() { return new LocalValidatorFactoryBean(); }
-        @Bean ObjectMapper mapper() { return new ObjectMapper(); }
     }
 }
 </file>
@@ -4984,6 +4120,443 @@ export const AddToiletModal: React.FC<AddToiletModalProps> = ({
 };
 </file>
 
+<file path="frontend/src/components/toilet/ToiletSheet.tsx">
+import React, { useState } from 'react';
+import {
+  Toilet,
+  Review,
+  ToiletImage,
+} from '../../types';
+import {
+  X,
+  Star,
+  MessageSquarePlus,
+  Check,
+  MapPin,
+  Calendar,
+  Layers,
+  Droplets,
+  Wind,
+  Accessibility,
+  Eye,
+  Baby,
+  Smile,
+  Crown,
+  Plus,
+} from 'lucide-react';
+import { getTierBadgeClasses } from '../../lib/utils';
+
+interface ToiletSheetProps {
+  toilet: Toilet | null;
+  reviews: Review[];
+  currentUserId?: string;
+  currentUserReview?: Review;
+  isOpeningReview: boolean;
+  onEditReview: (review: Review) => void;
+  images: ToiletImage[];
+  isLoadingReviews: boolean;
+  isReviewsError: boolean;
+  isFetchNextPageError: boolean;
+  isFetchingReviews: boolean;
+  hasMoreReviews: boolean;
+  isLoadingMoreReviews: boolean;
+  onLoadMoreReviews: () => void;
+  onRetryReviews: () => void;
+  isLoadingImages: boolean;
+  onClose: () => void;
+  onOpenReviewModal: () => void;
+  onUploadImage: (file: File) => void;
+  isUploadingImage: boolean;
+}
+
+export const ToiletSheet: React.FC<ToiletSheetProps> = ({
+  toilet,
+  reviews,
+  currentUserId,
+  currentUserReview,
+  isOpeningReview,
+  onEditReview,
+  images,
+  isLoadingReviews,
+  isReviewsError,
+  isFetchNextPageError,
+  isFetchingReviews,
+  hasMoreReviews,
+  isLoadingMoreReviews,
+  onLoadMoreReviews,
+  onRetryReviews,
+  isLoadingImages,
+  onClose,
+  onOpenReviewModal,
+  onUploadImage,
+  isUploadingImage,
+}) => {
+  const [activeTab, setActiveTab] = useState<'info' | 'reviews' | 'photos'>('info');
+
+  if (!toilet) return null;
+
+  const latestReview = reviews[0];
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      onUploadImage(e.target.files[0]);
+    }
+  };
+
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col justify-end max-w-2xl mx-auto pointer-events-none transition-all duration-300">
+      <div className="bg-white/95 backdrop-blur-2xl rounded-t-3xl shadow-[0_-12px_48px_rgba(0,0,0,0.12)] border-t border-black/5 pointer-events-auto max-h-[85vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-300">
+        {/* Grab Handle */}
+        <div className="w-full flex justify-center pt-3 pb-1 cursor-grab">
+          <div className="w-9 h-1 bg-zinc-300 rounded-full" />
+        </div>
+
+        {/* Header */}
+        <div className="px-6 py-3.5 flex items-start justify-between border-b border-zinc-100">
+          <div>
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className={`text-[11px] px-2.5 py-0.5 rounded-full border ${getTierBadgeClasses(toilet.tier)}`}>
+                {toilet.tier}
+              </span>
+              {toilet.hasGoldenCrown && (
+                <span className="flex items-center gap-1 text-[11px] bg-amber-50 text-amber-800 font-medium px-2.5 py-0.5 rounded-full border border-amber-200">
+                  <Crown className="w-3 h-3 fill-amber-500 text-amber-500" />
+                  Baño del Mes
+                </span>
+              )}
+            </div>
+            <h2 className="text-xl font-bold tracking-tight text-zinc-900">
+              Baño Público en {toilet.city}
+            </h2>
+            <p className="text-xs text-zinc-500 flex items-center gap-1 mt-0.5 font-normal">
+              <MapPin className="w-3.5 h-3.5 text-zinc-400" />
+              {toilet.latitude.toFixed(4)}, {toilet.longitude.toFixed(4)}
+            </p>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-500 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Rating Score Banner */}
+        <div className="px-6 py-3 bg-zinc-50/70 flex items-center justify-between border-b border-zinc-100">
+          <div className="flex items-center gap-3">
+            <div className="flex items-baseline gap-1">
+              <span className="text-2xl font-bold text-zinc-900 tracking-tight">
+                {toilet.averageStars > 0 ? toilet.averageStars.toFixed(1) : '—'}
+              </span>
+              <span className="text-xs text-zinc-400 font-normal">/ 5.0</span>
+            </div>
+            <div className="flex items-center gap-0.5">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <Star
+                  key={i}
+                  className={`w-3.5 h-3.5 ${
+                    i <= Math.round(toilet.averageStars)
+                      ? 'fill-amber-400 text-amber-400'
+                      : 'text-zinc-200 fill-zinc-200'
+                  }`}
+                />
+              ))}
+            </div>
+            <span className="text-xs text-zinc-500 font-normal">
+              ({reviews.length}{hasMoreReviews ? '+' : ''} {reviews.length === 1 ? 'opinión' : 'opiniones'})
+            </span>
+          </div>
+
+          <button
+            onClick={onOpenReviewModal}
+            disabled={isOpeningReview}
+            className="flex items-center gap-1.5 bg-zinc-900 hover:bg-black active:scale-95 text-white text-xs font-medium px-3.5 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            {isOpeningReview ? 'Cargando...' : currentUserReview ? 'Editar mi reseña' : 'Valorar'}
+          </button>
+        </div>
+
+        {/* Segmented Control (iOS style tabs) */}
+        <div className="px-6 pt-3 pb-2 bg-white">
+          <div className="bg-zinc-100/80 p-1 rounded-xl flex items-center gap-1 text-xs font-medium">
+            <button
+              onClick={() => setActiveTab('info')}
+              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activeTab === 'info'
+                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-800'
+              }`}
+            >
+              Servicios
+            </button>
+            <button
+              onClick={() => setActiveTab('reviews')}
+              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activeTab === 'reviews'
+                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-800'
+              }`}
+            >
+              Opiniones ({reviews.length}{hasMoreReviews ? '+' : ''})
+            </button>
+            <button
+              onClick={() => setActiveTab('photos')}
+              className={`flex-1 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activeTab === 'photos'
+                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                  : 'text-zinc-500 hover:text-zinc-800'
+              }`}
+            >
+              Fotos ({images.length})
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content Body */}
+        <div className="p-6 overflow-y-auto space-y-5">
+          {/* TAB: INFO / FEATURES */}
+          {activeTab === 'info' && (
+            <div className="space-y-5">
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">
+                  Equipamiento disponible
+                </h3>
+
+                {latestReview ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <FeatureBadge
+                      label="Papel higiénico"
+                      active={latestReview.hasPaper}
+                      icon={<Layers className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Accesible"
+                      active={latestReview.isAccessible}
+                      icon={<Accessibility className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Espejo"
+                      active={latestReview.hasMirror}
+                      icon={<Eye className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Secador"
+                      active={latestReview.hasDryer}
+                      icon={<Wind className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Duchas"
+                      active={latestReview.hasShowers}
+                      icon={<Droplets className="w-4 h-4" />}
+                    />
+                    <FeatureBadge
+                      label="Cambiador"
+                      active={latestReview.hasDiaperTable}
+                      icon={<Baby className="w-4 h-4" />}
+                    />
+                  </div>
+                ) : (
+                  <div className="bg-zinc-50 rounded-2xl p-4 text-center text-xs text-zinc-500 border border-zinc-100">
+                    Aún no hay características reportadas. ¡Sé el primero en valorarlo!
+                  </div>
+                )}
+              </div>
+
+              {/* Cleaning and smell score cards */}
+              {latestReview && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-zinc-50 p-3.5 rounded-2xl border border-zinc-100">
+                    <div className="flex items-center justify-between text-xs mb-2">
+                      <span className="font-medium text-zinc-700 flex items-center gap-1.5">
+                        <Smile className="w-3.5 h-3.5 text-zinc-500" /> Limpieza
+                      </span>
+                      <span className="font-semibold text-zinc-900">{latestReview.cleanScore}/5</span>
+                    </div>
+                    <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-zinc-900 h-full rounded-full transition-all"
+                        style={{ width: `${(latestReview.cleanScore / 5) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="bg-zinc-50 p-3.5 rounded-2xl border border-zinc-100">
+                    <div className="flex items-center justify-between text-xs mb-2">
+                      <span className="font-medium text-zinc-700 flex items-center gap-1.5">
+                        <Wind className="w-3.5 h-3.5 text-zinc-500" /> Olor
+                      </span>
+                      <span className="font-semibold text-zinc-900">{latestReview.smellScore}/5</span>
+                    </div>
+                    <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-zinc-900 h-full rounded-full transition-all"
+                        style={{ width: `${(latestReview.smellScore / 5) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB: REVIEWS */}
+          {activeTab === 'reviews' && (
+            <div className="space-y-3">
+              {isLoadingReviews ? (
+                <div className="text-center py-8 text-zinc-400 text-xs animate-pulse">
+                  Cargando opiniones...
+                </div>
+              ) : reviews.length === 0 && !isReviewsError ? (
+                <div className="text-center py-10 bg-zinc-50 rounded-2xl border border-dashed border-zinc-200">
+                  <p className="text-zinc-500 text-xs">Este baño todavía no tiene opiniones.</p>
+                  <button
+                    onClick={onOpenReviewModal}
+                    disabled={isOpeningReview}
+                    className="mt-2 text-xs text-zinc-900 font-semibold hover:underline"
+                  >
+                    Escribe la primera opinión
+                  </button>
+                </div>
+              ) : (
+                reviews.map((r) => (
+                  <div key={r.id} className="bg-zinc-50/60 p-4 rounded-2xl space-y-2 border border-zinc-100">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-full bg-zinc-200 text-zinc-700 font-semibold text-xs flex items-center justify-center">
+                          {r.username ? r.username.charAt(0).toUpperCase() : 'U'}
+                        </div>
+                        <span className="text-xs font-semibold text-zinc-800">{r.username}</span>
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        {[1, 2, 3, 4, 5].map((i) => (
+                          <Star
+                            key={i}
+                            className={`w-3 h-3 ${
+                              i <= r.stars
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-zinc-200 fill-zinc-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    {currentUserId && r.userId === currentUserId && (
+                      <button type="button" onClick={() => onEditReview(r)} disabled={isOpeningReview}
+                        className="text-xs font-medium text-zinc-700 hover:underline disabled:opacity-50">
+                        Editar
+                      </button>
+                    )}
+                    {r.opinionText && (
+                      <p className="text-xs text-zinc-600 leading-relaxed font-normal">{r.opinionText}</p>
+                    )}
+                    <div className="text-[10px] text-zinc-400 flex items-center gap-1 pt-1">
+                      <Calendar className="w-3 h-3" />
+                      {new Date(r.createdAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                ))
+              )}
+              {isReviewsError && (
+                <div role="alert" className="text-center text-xs text-red-600 py-3">
+                  <p>{isFetchNextPageError ? 'No se han podido cargar más opiniones.' : 'No se han podido actualizar las opiniones.'}</p>
+                  {!isFetchNextPageError && (
+                    <button type="button" onClick={onRetryReviews} disabled={isFetchingReviews}
+                      className="mt-2 font-semibold hover:underline disabled:opacity-50">
+                      Reintentar
+                    </button>
+                  )}
+                </div>
+              )}
+              {hasMoreReviews && (
+                <button type="button" onClick={onLoadMoreReviews} disabled={isFetchingReviews}
+                  className="w-full rounded-xl bg-zinc-900 px-4 py-3 text-xs font-medium text-white hover:bg-black disabled:opacity-50 disabled:cursor-wait cursor-pointer">
+                  {isLoadingMoreReviews ? 'Cargando opiniones...' : 'Cargar más opiniones'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* TAB: PHOTOS */}
+          {activeTab === 'photos' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-2.5">
+                {/* Upload action box as first tile (iOS Photos style) */}
+                <label className="aspect-square rounded-2xl border border-dashed border-zinc-300 hover:border-zinc-500 hover:bg-zinc-50 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors text-zinc-500 hover:text-zinc-900">
+                  <div className="w-7 h-7 rounded-full bg-zinc-100 flex items-center justify-center">
+                    <Plus className="w-4 h-4" />
+                  </div>
+                  <span className="text-[11px] font-medium">
+                    {isUploadingImage ? 'Subiendo...' : 'Añadir foto'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileChange}
+                    disabled={isUploadingImage}
+                    className="hidden"
+                  />
+                </label>
+
+                {images.map((img) => (
+                  <div
+                    key={img.id}
+                    className="aspect-square rounded-2xl overflow-hidden bg-zinc-100 border border-zinc-200/50 shadow-xs relative group"
+                  >
+                    <img
+                      key={img.thumbnailUrl || img.imageUrl}
+                      src={img.thumbnailUrl || img.imageUrl}
+                      onError={({ currentTarget }) => {
+                        if (currentTarget.getAttribute('src') !== img.imageUrl) {
+                          currentTarget.src = img.imageUrl;
+                        }
+                      }}
+                      alt="Foto de baño"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {images.length === 0 && !isLoadingImages && (
+                <p className="text-center text-[11px] text-zinc-400 pt-2">
+                  No hay fotos todavía. Añade una para compartir el estado del baño (+5 pts).
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+function FeatureBadge({
+  label,
+  active,
+  icon,
+}: {
+  label: string;
+  active: boolean;
+  icon: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-medium transition-all ${
+        active
+          ? 'bg-zinc-50 border-zinc-200 text-zinc-900'
+          : 'bg-zinc-50/40 border-transparent text-zinc-400 opacity-60'
+      }`}
+    >
+      <div className={active ? 'text-zinc-700' : 'text-zinc-400'}>{icon}</div>
+      <span className="truncate">{label}</span>
+      {active && <Check className="w-3 h-3 text-emerald-600 ml-auto" />}
+    </div>
+  );
+}
+</file>
+
 <file path="frontend/src/lib/utils.ts">
 import type { Tier } from '../types';
 
@@ -5802,6 +5375,40 @@ public record ToiletDto(
 }
 </file>
 
+<file path="src/main/java/gal/usc/etse/es/shitRun/model/dto/ToiletImageDto.java">
+package gal.usc.etse.es.shitRun.model.dto;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import gal.usc.etse.es.shitRun.model.entity.ToiletImage;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+public record ToiletImageDto(
+        UUID id,
+        UUID toiletId,
+        UUID userId,
+        String imageUrl,
+        LocalDateTime createdAt,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String thumbnailUrl
+) {
+    public static ToiletImageDto from(ToiletImage image) {
+        return from(image, null);
+    }
+
+    public static ToiletImageDto from(ToiletImage image, String thumbnailUrl) {
+        return new ToiletImageDto(
+                image.getId(),
+                image.getToilet() != null ? image.getToilet().getId() : null,
+                image.getUser() != null ? image.getUser().getUuid() : null,
+                image.getImageUrl(),
+                image.getCreatedAt(),
+                thumbnailUrl
+        );
+    }
+}
+</file>
+
 <file path="src/main/java/gal/usc/etse/es/shitRun/model/dto/User.java">
 package gal.usc.etse.es.shitRun.model.dto;
 
@@ -6602,6 +6209,45 @@ public class UserService implements UserDetailsService {
 }
 </file>
 
+<file path="src/main/java/gal/usc/etse/es/shitRun/ShitRunApplication.java">
+package gal.usc.etse.es.shitRun;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.cache.annotation.EnableCaching;
+import org.springframework.context.annotation.Bean;
+import org.springframework.data.web.config.EnableSpringDataWebSupport;
+import org.springframework.hateoas.config.EnableHypermediaSupport;
+
+import org.springframework.scheduling.annotation.EnableAsync;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+
+import static org.springframework.data.web.config.EnableSpringDataWebSupport.PageSerializationMode.VIA_DTO;
+
+@SpringBootApplication
+@EnableCaching
+@EnableAsync
+@EnableScheduling
+@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)
+@EnableHypermediaSupport(type = EnableHypermediaSupport.HypermediaType.HAL)
+public class ShitRunApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(ShitRunApplication.class, args);
+    }
+
+    @Bean(defaultCandidate = false)
+    ThreadPoolTaskExecutor thumbnailExecutor() {
+        var executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(32);
+        executor.setThreadNamePrefix("thumbnail-");
+        return executor;
+    }
+}
+</file>
+
 <file path="src/main/resources/sql/01-auth.sql">
 INSERT INTO permissions(id, resource, action)
 VALUES ('toilet:read', 'toilet', 'read'),
@@ -7006,7 +6652,8 @@ class PublicReadSecurityTest {
     @ParameterizedTest
     @ValueSource(strings = {"/toilets", "/toilets/map?minLat=42&maxLat=43&minLng=-9&maxLng=-8",
             "/toilets/{id}", "/toilets/month?city=Santiago", "/toilets/{id}/reviews",
-            "/toilets/{id}/reviews/cursor", "/toilets/{id}/images", "/reviews/{id}", "/images/photo.png"})
+            "/toilets/{id}/reviews/cursor", "/toilets/{id}/images", "/reviews/{id}", "/images/photo.png",
+            "/achievements"})
     void readsWorkWithoutAuthenticationOrReadAuthorities(String route) throws Exception {
         mvc.perform(get(route, ID)).andExpect(status().isOk());
         mvc.perform(get(route, ID).with(user("no-permissions").authorities(List.of())))
@@ -7080,7 +6727,7 @@ class PublicReadSecurityTest {
     @Configuration @EnableWebMvc @EnableWebSecurity
     @Import({SecurityConfiguration.class, WebMvcConfig.class, RateLimitingInterceptor.class, RateLimitingService.class,
             ToiletController.class, ReviewController.class,
-            ToiletImageController.class, ErrorController.class})
+            ToiletImageController.class, AchievementController.class, ErrorController.class})
     static class Config {
         @Bean static ApplicationConversionService conversionService() { return new ApplicationConversionService(); }
         @Bean AuthenticationService authentication() {
@@ -7092,6 +6739,7 @@ class PublicReadSecurityTest {
         @Bean ReviewService reviews() { return mock(ReviewService.class); }
         @Bean ToiletImageService images() { return mock(ToiletImageService.class); }
         @Bean UserService users() { return mock(UserService.class); }
+        @Bean AchievementService achievements() { return mock(AchievementService.class); }
         @Bean JWTFilter filter(AuthenticationService service, @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
             return new JWTFilter(service, errors);
         }
@@ -7403,6 +7051,358 @@ class ReviewPatchControllerTest {
             return http.csrf(csrf -> csrf.disable())
                     .authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).build();
         }
+    }
+}
+</file>
+
+<file path="src/test/java/gal/usc/etse/es/shitRun/listener/GamificationTransactionTest.java">
+package gal.usc.etse.es.shitRun.listener;
+
+import gal.usc.etse.es.shitRun.ShitRunApplication;
+import gal.usc.etse.es.shitRun.exception.DuplicateReviewException;
+import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
+import gal.usc.etse.es.shitRun.model.entity.Achievement;
+import gal.usc.etse.es.shitRun.model.entity.Toilet;
+import gal.usc.etse.es.shitRun.model.entity.ToiletImage;
+import gal.usc.etse.es.shitRun.model.entity.User;
+import gal.usc.etse.es.shitRun.repository.*;
+import gal.usc.etse.es.shitRun.service.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.convert.support.DefaultConversionService;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.orm.jpa.JpaTransactionManager;
+import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
+import org.springframework.scheduling.annotation.EnableAsync;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.scheduling.config.CronTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.scheduling.support.CronExpression;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import tools.jackson.databind.ObjectMapper;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+@SpringJUnitConfig(GamificationTransactionTest.Config.class)
+@EnabledIfEnvironmentVariable(named = "ENSER_TEST_DB_URL", matches = ".+")
+class GamificationTransactionTest {
+    @TempDir static Path uploads;
+    @Autowired private ReviewService reviewService;
+    @Autowired private ToiletImageService imageService;
+    @Autowired private UserRepository users;
+    @Autowired private ToiletRepository toilets;
+    @Autowired private ReviewRepository reviews;
+    @Autowired private ToiletImageRepository images;
+    @Autowired private AchievementRepository achievements;
+    @Autowired private UserAchievementRepository unlocked;
+    @Autowired private ObjectMapper mapper;
+    @Autowired private JpaTransactionManager transactionManager;
+    @Autowired private ThreadPoolTaskExecutor thumbnailExecutor;
+    @Autowired private ScheduledTaskHolder scheduledTasks;
+    @MockitoSpyBean private GamificationService gamification;
+    @MockitoSpyBean private ThumbnailService thumbnails;
+    private UUID userId;
+    private UUID toiletId;
+
+    @DynamicPropertySource
+    static void imageDirectory(DynamicPropertyRegistry registry) {
+        registry.add("app.images.upload-dir", () -> uploads.toString());
+    }
+
+    @BeforeEach
+    void seed() {
+        String username = UUID.randomUUID().toString();
+        userId = users.save(new User().setUsername(username).setEmail(username + "@test.invalid")
+                .setPassword("test-only").setCreatedAt(LocalDate.now()).setPoints(45)).getUuid();
+        toiletId = toilets.save(new Toilet().setLatitude(BigDecimal.ONE).setLongitude(BigDecimal.ONE)).getId();
+        if (achievements.findByName("FIRST_REVIEW").isEmpty()) {
+            achievements.save(new Achievement().setName("FIRST_REVIEW"));
+        }
+    }
+
+    @Test
+    void creationAndUploadRewardOnceAndReviewEditsDoNotReward() throws Exception {
+        var review = reviewService.create(toiletId, reviewInput(), userId);
+        assertRewardState(55, 1, 1);
+        assertThrows(DuplicateReviewException.class, () -> reviewService.create(toiletId, reviewInput(), userId));
+        reviewService.update(review.id(), reviewInput(), userId);
+        reviewService.patch(review.id(), mapper.readTree("""
+                [{"op":"replace","path":"/opinionText","value":"Editada"}]
+                """), userId);
+        assertEquals("Editada", reviews.findById(review.id()).orElseThrow().getOpinionText());
+        assertEquals(1, reviews.countByUserUuid(userId));
+        assertRewardState(55, 1, 1);
+
+        var image = imageService.upload(toiletId, userId, imageFile());
+        assertTrue(images.existsById(image.id()));
+        assertTrue(Files.isRegularFile(uploads.resolve(Path.of(image.imageUrl()).getFileName())));
+        assertRewardState(60, 1, 1);
+        waitForThumbnails();
+    }
+
+    @Test
+    void rewardFailureRollsBackReviewStatsPointsLevelAndAchievement() {
+        var failure = failAfterCheckingAchievements(55, 1);
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> reviewService.create(toiletId, reviewInput(), userId)));
+
+        assertEquals(0, reviews.countByUserUuid(userId));
+        var toilet = toilets.findById(toiletId).orElseThrow();
+        assertEquals(0.0f, toilet.getAverageStars());
+        assertEquals("BRONZE", toilet.getTier());
+        assertRewardState(45, 0, 0);
+    }
+
+    @Test
+    void rewardFailureRollsBackImageAndPointsAndRemovesFile() throws Exception {
+        long filesBefore = uploadedFileCount();
+        var failure = failAfterCheckingAchievements(50, 0);
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> imageService.upload(toiletId, userId, imageFile())));
+
+        assertEquals(0, images.countByUserUuid(userId));
+        assertEquals(filesBefore, uploadedFileCount());
+        assertRewardState(45, 0, 0);
+    }
+
+    @Test
+    void thumbnailsRunOnlyAfterCommitOnAnotherThread() throws Exception {
+        var worker = new AtomicReference<Thread>();
+        doAnswer(invocation -> {
+            worker.set(Thread.currentThread());
+            return invocation.callRealMethod();
+        }).when(thumbnails).generate(any(UUID.class));
+
+        var file = validImageFile();
+        var dto = new TransactionTemplate(transactionManager).execute(status -> {
+            var uploaded = assertDoesNotThrow(() -> imageService.upload(toiletId, userId, file));
+            assertDoesNotThrow(this::waitForThumbnails);
+            assertNull(worker.get());
+            assertNull(imageService.getByToilet(toiletId).getFirst().thumbnailUrl());
+            assertRewardState(50, 1, 0);
+            return uploaded;
+        });
+        waitForThumbnails();
+
+        assertNotNull(worker.get());
+        assertNotSame(Thread.currentThread(), worker.get());
+        assertNull(dto.thumbnailUrl());
+        var listed = imageService.getByToilet(toiletId).getFirst();
+        assertNotNull(listed.thumbnailUrl());
+        Path thumbnail = uploads.resolve(Path.of(listed.thumbnailUrl()).getFileName());
+        try (var input = imageService.loadImageAsResource(thumbnail.getFileName().toString()).getInputStream()) {
+            var scaled = ImageIO.read(input);
+            assertEquals(400, scaled.getWidth());
+            assertEquals(150, scaled.getHeight());
+        }
+        assertArrayEquals(file.getBytes(), Files.readAllBytes(uploads.resolve(Path.of(dto.imageUrl()).getFileName())));
+
+        var modified = Files.getLastModifiedTime(thumbnail);
+        thumbnails.generate(dto.id());
+        assertEquals(modified, Files.getLastModifiedTime(thumbnail));
+    }
+
+    @Test
+    void explicitRollbackNeverDispatchesThumbnail() throws Exception {
+        long filesBefore = uploadedFileCount();
+        var dto = new TransactionTemplate(transactionManager).execute(status -> {
+            var uploaded = assertDoesNotThrow(() -> imageService.upload(toiletId, userId, validImageFile()));
+            status.setRollbackOnly();
+            return uploaded;
+        });
+        waitForThumbnails();
+
+        verify(thumbnails, never()).generate(dto.id());
+        assertFalse(images.existsById(dto.id()));
+        assertEquals(filesBefore, uploadedFileCount());
+        assertRewardState(45, 0, 0);
+    }
+
+    @Test
+    void thumbnailFailurePreservesOriginalAndPhotographerAchievement() throws Exception {
+        if (achievements.findByName("PHOTOGRAPHER_5").isEmpty()) {
+            achievements.save(new Achievement().setName("PHOTOGRAPHER_5"));
+        }
+        for (int i = 0; i < 4; i++) {
+            images.save(new ToiletImage().setToilet(toilets.getReferenceById(toiletId))
+                    .setUser(users.getReferenceById(userId)).setImageUrl("/images/existing-" + i + ".png"));
+        }
+        var broken = imageFile();
+        var uploaded = imageService.upload(toiletId, userId, broken);
+        waitForThumbnails();
+
+        verify(thumbnails).generate(uploaded.id());
+        assertThrows(IOException.class, () -> thumbnails.generate(uploaded.id()));
+        assertArrayEquals(broken.getBytes(),
+                Files.readAllBytes(uploads.resolve(Path.of(uploaded.imageUrl()).getFileName())));
+        assertTrue(imageService.getByToilet(toiletId).stream().allMatch(dto -> dto.thumbnailUrl() == null));
+        assertEquals(5, images.countByUserUuid(userId));
+        assertRewardState(50, 1, 1);
+    }
+
+    @Test
+    void unsupportedFormatIsListedWithItsOriginalUrl() throws Exception {
+        // A valid 1 × 1 lossless WebP.
+        byte[] webp = Base64.getDecoder().decode("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA");
+        var file = new MockMultipartFile("file", "test.webp", "image/webp",
+                webp);
+        var uploaded = imageService.upload(toiletId, userId, file);
+        waitForThumbnails();
+
+        verify(thumbnails).generate(uploaded.id());
+        var listed = imageService.getByToilet(toiletId).getFirst();
+        assertEquals(uploaded.imageUrl(), listed.imageUrl());
+        assertNull(listed.thumbnailUrl());
+        assertArrayEquals(file.getBytes(),
+                Files.readAllBytes(uploads.resolve(Path.of(listed.imageUrl()).getFileName())));
+    }
+
+    @Test
+    void scheduledCrownRecalculationPersistsTheWinnerOfEachCity() {
+        assertTrue(ShitRunApplication.class.isAnnotationPresent(EnableScheduling.class));
+        String firstCity = "Santiago " + UUID.randomUUID();
+        String secondCity = "Lugo " + UUID.randomUUID();
+        var firstWinner = saveCandidate(firstCity, 4.9f, true);
+        var firstLoser = saveCandidate(firstCity, 4.0f, true);
+        var secondWinner = saveCandidate(secondCity, 3.5f, false);
+        var secondLoser = saveCandidate(secondCity, 3.0f, true);
+
+        var task = scheduledTasks.getScheduledTasks().stream()
+                .map(scheduled -> scheduled.getTask())
+                .filter(candidate -> candidate.getRunnable().toString().endsWith(".recalculateAllGoldenCrowns"))
+                .map(CronTask.class::cast)
+                .findFirst().orElseThrow();
+        assertEquals("0 0 0 1 * *", task.getExpression());
+        assertEquals(LocalDateTime.of(2026, 12, 1, 0, 0),
+                CronExpression.parse(task.getExpression()).next(LocalDateTime.of(2026, 11, 1, 0, 0)));
+        task.getRunnable().run();
+
+        assertTrue(toilets.findById(firstWinner).orElseThrow().isHasGoldenCrown());
+        assertFalse(toilets.findById(firstLoser).orElseThrow().isHasGoldenCrown());
+        assertTrue(toilets.findById(secondWinner).orElseThrow().isHasGoldenCrown());
+        assertFalse(toilets.findById(secondLoser).orElseThrow().isHasGoldenCrown());
+    }
+
+    private UUID saveCandidate(String city, float stars, boolean crown) {
+        return toilets.save(new Toilet().setLatitude(BigDecimal.ONE).setLongitude(BigDecimal.ONE)
+                .setCity(city).setAverageStars(stars).setHasGoldenCrown(crown)).getId();
+    }
+
+    private void waitForThumbnails() throws Exception {
+        thumbnailExecutor.submit(() -> {}).get(10, TimeUnit.SECONDS);
+    }
+
+    private MockMultipartFile validImageFile() throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(1200, 450, BufferedImage.TYPE_INT_ARGB), "png", bytes);
+        return new MockMultipartFile("file", "test.png", "image/png", bytes.toByteArray());
+    }
+
+    private IllegalStateException failAfterCheckingAchievements(int points, int achievementCount) {
+        var failure = new IllegalStateException("reward failure");
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            assertRewardState(points, 1, achievementCount);
+            throw failure;
+        }).when(gamification).checkAchievements(userId);
+        return failure;
+    }
+
+    private void assertRewardState(int points, int level, int achievementCount) {
+        User user = users.findById(userId).orElseThrow();
+        assertEquals(points, user.getPoints());
+        assertEquals(level, user.getLevel());
+        assertEquals(achievementCount, unlocked.findByUserUuid(userId).size());
+    }
+
+    private long uploadedFileCount() throws Exception {
+        try (var files = Files.list(uploads)) {
+            return files.count();
+        }
+    }
+
+    private ReviewDto reviewInput() {
+        return new ReviewDto(null, null, null, null, 5, "Original", false, false, 3, 3,
+                false, false, false, false, false, null);
+    }
+
+    private MockMultipartFile imageFile() {
+        return new MockMultipartFile("file", "test.png", "image/png", new byte[]{(byte)137, 80, 78, 71, 13, 10, 26, 10});
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableJpaRepositories(basePackageClasses = UserRepository.class)
+    @EnableTransactionManagement
+    @EnableAsync
+    @EnableScheduling
+    @Import({ReviewService.class, ToiletService.class, ToiletImageService.class, ReviewPatch.class,
+            GamificationService.class, GamificationEventListener.class, ThumbnailService.class, ThumbnailEventListener.class})
+    static class Config {
+        @Bean
+        LocalContainerEntityManagerFactoryBean entityManagerFactory() {
+            String url = System.getenv("ENSER_TEST_DB_URL");
+            assertTrue(url.matches("jdbc:postgresql://(localhost|127\\.0\\.0\\.1):[0-9]+/enser_cursor_test(\\?.*)?"),
+                    "Only a disposable local enser_cursor_test database is allowed");
+            String schema = "gamification_" + UUID.randomUUID().toString().replace("-", "");
+            var factory = new LocalContainerEntityManagerFactoryBean();
+            factory.setDataSource(new DriverManagerDataSource(url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema));
+            factory.setPackagesToScan(User.class.getPackageName());
+            factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
+            factory.setJpaPropertyMap(Map.of(
+                    "hibernate.hbm2ddl.auto", "create-drop",
+                    "hibernate.default_schema", schema,
+                    "hibernate.hbm2ddl.create_namespaces", "true"));
+            return factory;
+        }
+
+        @Bean JpaTransactionManager transactionManager(jakarta.persistence.EntityManagerFactory factory) {
+            return new JpaTransactionManager(factory);
+        }
+
+        @Bean ThreadPoolTaskExecutor thumbnailExecutor() {
+            var executor = new ThreadPoolTaskExecutor();
+            executor.setThreadNamePrefix("thumbnail-test-");
+            return executor;
+        }
+
+        @Bean static DefaultConversionService conversionService() { return new DefaultConversionService(); }
+        @Bean LocalValidatorFactoryBean validator() { return new LocalValidatorFactoryBean(); }
+        @Bean ObjectMapper mapper() { return new ObjectMapper(); }
     }
 }
 </file>
@@ -7810,107 +7810,6 @@ export const usersApi = {
     return res.data;
   },
 };
-</file>
-
-<file path="frontend/src/types/index.ts">
-export type Tier = 'BRONZE' | 'SILVER' | 'GOLD' | 'DIAMOND';
-
-export interface User {
-  uuid: string;
-  username: string;
-  email: string;
-  points: number;
-  level: number;
-  createdAt: string;
-}
-
-export interface Toilet {
-  id: string;
-  latitude: number;
-  longitude: number;
-  city: string;
-  tier: Tier;
-  averageStars: number;
-  creatorId: string;
-  hasGoldenCrown: boolean;
-  createdAt: string;
-}
-
-export interface Review {
-  id: string;
-  userId: string;
-  username: string;
-  toiletId: string;
-  stars: number;
-  opinionText: string | null;
-  hasPaper: boolean;
-  isAccessible: boolean;
-  smellScore: number;
-  cleanScore: number;
-  hasMirror: boolean;
-  hasDryer: boolean;
-  hasShowers: boolean;
-  hasDiaperTable: boolean;
-  hasBenches: boolean;
-  createdAt: string;
-}
-
-export interface ToiletImage {
-  id: string;
-  toiletId: string;
-  userId: string;
-  imageUrl: string;
-  thumbnailUrl?: string;
-  createdAt: string;
-}
-
-export interface Achievement {
-  id: number;
-  name: string;
-  description: string;
-  iconUrl?: string;
-}
-
-export interface UserAchievement {
-  achievement: Achievement;
-  unlockedAt: string;
-}
-
-export interface PageResponse<T> {
-  content: T[];
-  totalPages: number;
-  totalElements: number;
-  size: number;
-  number: number;
-  last: boolean;
-  first: boolean;
-}
-
-export interface CursorPageResponse<T> {
-  content: T[];
-  nextCursor: string | null;
-  hasMore: boolean;
-}
-
-export interface CreateToiletRequest {
-  latitude: number;
-  longitude: number;
-  city: string;
-}
-
-export interface CreateReviewRequest {
-  stars: number;
-  opinionText: string;
-  hasPaper: boolean;
-  isAccessible: boolean;
-  smellScore: number;
-  cleanScore: number;
-  hasMirror: boolean;
-  hasDryer: boolean;
-  hasShowers: boolean;
-  hasDiaperTable: boolean;
-  hasBenches: boolean;
-}
 </file>
 
 <file path="src/main/java/gal/usc/etse/es/shitRun/configuration/SecurityConfiguration.java">
@@ -8619,213 +8518,6 @@ public class ReviewService {
 }
 </file>
 
-<file path="src/main/java/gal/usc/etse/es/shitRun/service/ToiletImageService.java">
-package gal.usc.etse.es.shitRun.service;
-
-import gal.usc.etse.es.shitRun.event.ToiletImageUploadedEvent;
-import gal.usc.etse.es.shitRun.model.dto.ToiletImageDto;
-import gal.usc.etse.es.shitRun.model.entity.Toilet;
-import gal.usc.etse.es.shitRun.model.entity.ToiletImage;
-import gal.usc.etse.es.shitRun.model.entity.User;
-import gal.usc.etse.es.shitRun.repository.ToiletImageRepository;
-import gal.usc.etse.es.shitRun.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.core.io.Resource;
-import org.springframework.core.io.UrlResource;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
-
-import java.io.IOException;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.slf4j.LoggerFactory;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.UUID;
-
-@Service
-@RequiredArgsConstructor
-public class ToiletImageService {
-    private final ToiletImageRepository imageRepository;
-    private final ToiletService toiletService;
-    private final UserRepository userRepository;
-    private final ApplicationEventPublisher eventPublisher;
-
-    @Value("${app.images.upload-dir:./uploads/toilet-images}")
-    private String uploadDir;
-
-    @Value("${app.images.base-url:/images}")
-    private String baseUrl;
-
-    @Transactional(rollbackFor = IOException.class)
-    public ToiletImageDto upload(UUID toiletId, UUID userId, MultipartFile file) throws IOException {
-        String extension = imageExtension(file);
-        User user = userRepository.findByUuidForUpdate(userId)
-                .orElseThrow(() -> new UsernameNotFoundException(userId.toString()));
-        Toilet toilet = toiletService.getEntity(toiletId);
-        Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
-        Files.createDirectories(root);
-        String filename = UUID.randomUUID() + extension;
-        Path target = root.resolve(filename);
-        // A UUID filename and no overwrite option protect existing uploads.
-        try (InputStream input = file.getInputStream()) {
-            Files.copy(input, target);
-        } catch (java.nio.file.FileAlreadyExistsException collision) {
-            throw collision;
-        } catch (IOException failure) {
-            removeFailedUpload(target);
-            throw failure;
-        }
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override public void afterCompletion(int status) {
-                    if (status != STATUS_COMMITTED) removeFailedUpload(target);
-                }
-            });
-        }
-        try {
-            ToiletImage image = new ToiletImage().setToilet(toilet).setUser(user)
-                    .setImageUrl(baseUrl + "/" + filename).setCreatedAt(LocalDateTime.now());
-            ToiletImage saved = imageRepository.save(image);
-            eventPublisher.publishEvent(new ToiletImageUploadedEvent(saved.getId(), userId));
-            return ToiletImageDto.from(saved);
-        } catch (RuntimeException failure) {
-            removeFailedUpload(target);
-            throw failure;
-        }
-    }
-
-    private String imageExtension(MultipartFile file) throws IOException {
-        if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image must contain 1 byte to 10 MB");
-        }
-        byte[] head;
-        try (InputStream input = file.getInputStream()) { head = input.readNBytes(12); }
-        if (head.length >= 3 && head[0] == (byte) 0xff && head[1] == (byte) 0xd8 && head[2] == (byte) 0xff) return ".jpg";
-        if (head.length >= 8 && Arrays.equals(Arrays.copyOf(head, 8), new byte[]{(byte)137,80,78,71,13,10,26,10})) return ".png";
-        String signature = new String(head, StandardCharsets.ISO_8859_1);
-        if (signature.startsWith("GIF87a") || signature.startsWith("GIF89a")) return ".gif";
-        if (signature.startsWith("RIFF") && signature.endsWith("WEBP")) return ".webp";
-        if (signature.startsWith("BM")) return ".bmp";
-        if (signature.length() == 12 && signature.substring(4).equals("ftypavif")) return ".avif";
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported or invalid raster image");
-    }
-
-    private void removeFailedUpload(Path path) {
-        try { Files.deleteIfExists(path); }
-        catch (IOException failure) {
-            LoggerFactory.getLogger(ToiletImageService.class).warn("Cannot remove a failed upload", failure);
-        }
-    }
-
-    public List<ToiletImageDto> getByToilet(UUID toiletId) {
-        return imageRepository.findByToiletId(toiletId).stream().map(this::withThumbnail).toList();
-    }
-
-    private ToiletImageDto withThumbnail(ToiletImage image) {
-        String filename = localFilename(image.getImageUrl());
-        if (filename != null) {
-            String thumbnail = ThumbnailService.thumbnailFilename(filename);
-            try {
-                if (findReadableImage(thumbnail) != null) {
-                    return ToiletImageDto.from(image, baseUrl + "/" + thumbnail);
-                }
-            } catch (IOException | ResponseStatusException failure) {
-                LoggerFactory.getLogger(ToiletImageService.class).warn("Cannot read thumbnail for {}", image.getId(), failure);
-            }
-        }
-        return ToiletImageDto.from(image);
-    }
-
-    String localFilename(String imageUrl) {
-        String prefix = baseUrl + "/";
-        if (imageUrl == null || !imageUrl.startsWith(prefix)) return null;
-        String filename = imageUrl.substring(prefix.length());
-        return filename.matches("[^/\\\\]+\\.(?i:jpg|jpeg|png|gif|webp|bmp|avif)") ? filename : null;
-    }
-
-    public Resource loadImageAsResource(String filename) throws IOException {
-        Path file = findReadableImage(filename);
-        return file == null ? null : new UrlResource(file.toUri());
-    }
-
-    Path findReadableImage(String filename) throws IOException {
-        Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
-        Path file = root.resolve(filename).normalize();
-        if (!root.equals(file.getParent())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image path");
-        }
-        if (!filename.toLowerCase(java.util.Locale.ROOT).matches(".+\\.(jpg|jpeg|png|gif|webp|bmp|avif)")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported image type");
-        }
-        if (!Files.isRegularFile(file) || !Files.isReadable(file)) return null;
-        if (!file.toRealPath().startsWith(root.toRealPath())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image path");
-        }
-        return file;
-    }
-}
-</file>
-
-<file path="src/main/resources/application.properties">
-spring.application.name=rest-demo
-server.port=18080
-spring.jpa.generate-ddl=false
-spring.jpa.defer-datasource-initialization=true
-spring.sql.init.mode=always
-# 02-users.sql documents the no-default-accounts policy and contains no SQL.
-spring.sql.init.data-locations=classpath:sql/01-auth.sql,classpath:sql/03-achievements.sql,classpath:sql/04-toilets.sql
-spring.datasource.url=${ENSER_DB_URL:jdbc:postgresql://localhost:15432/library}
-spring.datasource.username=${ENSER_DB_USER:admin}
-spring.datasource.password=${ENSER_DB_PASSWORD:admin}
-spring.data.redis.host=${ENSER_REDIS_HOST:localhost}
-spring.data.redis.port=${ENSER_REDIS_PORT:6379}
-spring.cache.type=caffeine
-spring.cache.cache-names=achievements
-spring.cache.caffeine.spec=expireAfterWrite=15m
-spring.jackson.serialization.indent-output=true
-spring.jackson.mapper.default-view-inclusion=true
-auth.jwt.ttl=PT15M
-auth.refresh.ttl=P7D
-keystore.password=${ENSER_KEYSTORE_PASSWORD:123456789}
-keystore.private.name=${ENSER_KEY_ALIAS:jwt}
-keystore.private.password=${ENSER_KEY_PASSWORD:123456789}
-springdoc.swagger-ui.path=/docs/swagger
-springdoc.api-docs.path=/docs/oas
-scalar.path=/docs/scalar
-
-# Images upload
-app.images.upload-dir=./uploads/toilet-images
-app.images.base-url=/images
-
-# Gamification
-app.gamification.points-per-review=10
-app.gamification.points-per-image=5
-app.gamification.level-thresholds=0,50,150,300,500,750,1000
-spring.jpa.hibernate.ddl-auto=update
-keystore.location=${ENSER_KEYSTORE_LOCATION:classpath:keys.p12}
-spring.data.redis.password=${ENSER_REDIS_PASSWORD:}
-auth.cookie.path=/
-auth.cookie.secure=true
-spring.servlet.multipart.max-file-size=10MB
-spring.servlet.multipart.max-request-size=11MB
-
-# Preserve existing unique constraints during incremental schema initialization.
-spring.jpa.properties.hibernate.schema_update.unique_constraint_strategy=RECREATE_QUIETLY
-</file>
-
 <file path="src/test/java/gal/usc/etse/es/shitRun/repository/ReviewCursorPaginationTest.java">
 package gal.usc.etse.es.shitRun.repository;
 
@@ -9213,67 +8905,6 @@ class ReviewServiceTest {
 }
 </file>
 
-<file path="build.gradle">
-plugins {
-    id 'java'
-    id 'org.springframework.boot' version '4.0.0-SNAPSHOT'
-    id 'io.spring.dependency-management' version '1.1.7'
-}
-
-group = 'gal.usc.etse.es'
-version = '0.0.1-SNAPSHOT'
-description = 'rest-demo'
-
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
-    }
-}
-
-repositories {
-    mavenCentral()
-    maven { url = 'https://repo.spring.io/snapshot' }
-}
-
-dependencies {
-    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
-    implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
-    implementation 'org.springframework.boot:spring-boot-starter-validation'
-    implementation 'org.springframework.boot:spring-boot-starter-security'
-    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
-    implementation 'org.springframework.boot:spring-boot-starter-cache'
-    implementation 'com.github.ben-manes.caffeine:caffeine'
-    implementation 'com.bucket4j:bucket4j_jdk17-core:8.16.0'
-    implementation 'org.springframework.boot:spring-boot-starter-hateoas'
-    implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
-    implementation 'com.github.java-json-tools:json-patch:1.13'
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.0-RC1'
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-scalar:3.0.0-RC1'
-
-    compileOnly 'org.projectlombok:lombok'
-    annotationProcessor 'org.projectlombok:lombok'
-
-    testCompileOnly 'org.projectlombok:lombok'
-    testAnnotationProcessor 'org.projectlombok:lombok'
-
-    testImplementation 'org.springframework.security:spring-security-test'
-    testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-
-    developmentOnly 'org.springframework.boot:spring-boot-devtools'
-    developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
-
-    runtimeOnly 'org.postgresql:postgresql'
-    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.13.0'
-    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.13.0'
-}
-
-tasks.named('test') {
-    useJUnitPlatform()
-}
-</file>
-
 <file path="README.md">
 # EnSer
 
@@ -9297,6 +8928,107 @@ La cookie `__Secure-RefreshToken` requiere HTTPS, es HttpOnly, SameSite=Strict y
 - `DatabaseInitializationTest` se activa con `ENSER_INIT_TEST_DB_URL=jdbc:postgresql://localhost:55439/enser_init_test`: requiere una base PostgreSQL desechable con usuario `init_test`, contraseña `init_test_only`, y Redis en `localhost:56379`. Crea un esquema vacío por ejecución, arranca la aplicación dos veces y comprueba permisos, semillas y conservación de los datos. No utiliza la base local `library` ni borra esquemas anteriores.
 - `cd frontend` y `npm test`, `npm run build`, `npm run lint`.
 - Las pruebas PostgreSQL requieren una base local desechable `enser_cursor_test` y `ENSER_TEST_DB_URL`. Nunca apuntarlas a una base de negocio.
+</file>
+
+<file path="frontend/src/types/index.ts">
+export type Tier = 'BRONZE' | 'SILVER' | 'GOLD' | 'DIAMOND';
+
+export interface User {
+  uuid: string;
+  username: string;
+  email: string;
+  points: number;
+  level: number;
+  createdAt: string;
+}
+
+export interface Toilet {
+  id: string;
+  latitude: number;
+  longitude: number;
+  city: string;
+  tier: Tier;
+  averageStars: number;
+  creatorId: string;
+  hasGoldenCrown: boolean;
+  createdAt: string;
+}
+
+export interface Review {
+  id: string;
+  userId: string;
+  username: string;
+  toiletId: string;
+  stars: number;
+  opinionText: string | null;
+  hasPaper: boolean;
+  isAccessible: boolean;
+  smellScore: number;
+  cleanScore: number;
+  hasMirror: boolean;
+  hasDryer: boolean;
+  hasShowers: boolean;
+  hasDiaperTable: boolean;
+  hasBenches: boolean;
+  createdAt: string;
+}
+
+export interface ToiletImage {
+  id: string;
+  toiletId: string;
+  userId: string;
+  imageUrl: string;
+  thumbnailUrl?: string;
+  createdAt: string;
+}
+
+export interface Achievement {
+  id: number;
+  name: string;
+  description: string;
+  iconUrl?: string;
+}
+
+export interface UserAchievement {
+  achievement: Achievement;
+  unlockedAt: string;
+}
+
+export interface PageResponse<T> {
+  content: T[];
+  totalPages: number;
+  totalElements: number;
+  size: number;
+  number: number;
+  last: boolean;
+  first: boolean;
+}
+
+export interface CursorPageResponse<T> {
+  content: T[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface CreateToiletRequest {
+  latitude: number;
+  longitude: number;
+  city: string;
+}
+
+export interface CreateReviewRequest {
+  stars: number;
+  opinionText: string;
+  hasPaper: boolean;
+  isAccessible: boolean;
+  smellScore: number;
+  cleanScore: number;
+  hasMirror: boolean;
+  hasDryer: boolean;
+  hasShowers: boolean;
+  hasDiaperTable: boolean;
+  hasBenches: boolean;
+}
 </file>
 
 <file path="src/main/java/gal/usc/etse/es/shitRun/controller/ReviewController.java">
@@ -9378,6 +9110,212 @@ public class ReviewController {
         return ResponseEntity.ok(reviewService.getById(id));
     }
 }
+</file>
+
+<file path="src/main/java/gal/usc/etse/es/shitRun/service/ToiletImageService.java">
+package gal.usc.etse.es.shitRun.service;
+
+import gal.usc.etse.es.shitRun.event.ToiletImageUploadedEvent;
+import gal.usc.etse.es.shitRun.model.dto.ToiletImageDto;
+import gal.usc.etse.es.shitRun.model.entity.Toilet;
+import gal.usc.etse.es.shitRun.model.entity.ToiletImage;
+import gal.usc.etse.es.shitRun.model.entity.User;
+import gal.usc.etse.es.shitRun.repository.ToiletImageRepository;
+import gal.usc.etse.es.shitRun.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.slf4j.LoggerFactory;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class ToiletImageService {
+    private final ToiletImageRepository imageRepository;
+    private final ToiletService toiletService;
+    private final UserRepository userRepository;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Value("${app.images.upload-dir:./uploads/toilet-images}")
+    private String uploadDir;
+
+    @Value("${app.images.base-url:/images}")
+    private String baseUrl;
+
+    @Transactional(rollbackFor = IOException.class)
+    public ToiletImageDto upload(UUID toiletId, UUID userId, MultipartFile file) throws IOException {
+        String extension = imageExtension(file);
+        User user = userRepository.findByUuidForUpdate(userId)
+                .orElseThrow(() -> new UsernameNotFoundException(userId.toString()));
+        Toilet toilet = toiletService.getEntity(toiletId);
+        Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Files.createDirectories(root);
+        String filename = UUID.randomUUID() + extension;
+        Path target = root.resolve(filename);
+        // A UUID filename and no overwrite option protect existing uploads.
+        try (InputStream input = file.getInputStream()) {
+            Files.copy(input, target);
+        } catch (java.nio.file.FileAlreadyExistsException collision) {
+            throw collision;
+        } catch (IOException failure) {
+            removeFailedUpload(target);
+            throw failure;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) removeFailedUpload(target);
+                }
+            });
+        }
+        try {
+            ToiletImage image = new ToiletImage().setToilet(toilet).setUser(user)
+                    .setImageUrl(baseUrl + "/" + filename).setCreatedAt(LocalDateTime.now());
+            ToiletImage saved = imageRepository.save(image);
+            eventPublisher.publishEvent(new ToiletImageUploadedEvent(saved.getId(), userId));
+            return ToiletImageDto.from(saved);
+        } catch (RuntimeException failure) {
+            removeFailedUpload(target);
+            throw failure;
+        }
+    }
+
+    private String imageExtension(MultipartFile file) throws IOException {
+        if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Image must contain 1 byte to 10 MB");
+        }
+        byte[] head;
+        try (InputStream input = file.getInputStream()) { head = input.readNBytes(12); }
+        if (head.length >= 3 && head[0] == (byte) 0xff && head[1] == (byte) 0xd8 && head[2] == (byte) 0xff) return ".jpg";
+        if (head.length >= 8 && Arrays.equals(Arrays.copyOf(head, 8), new byte[]{(byte)137,80,78,71,13,10,26,10})) return ".png";
+        String signature = new String(head, StandardCharsets.ISO_8859_1);
+        if (signature.startsWith("GIF87a") || signature.startsWith("GIF89a")) return ".gif";
+        if (signature.startsWith("RIFF") && signature.endsWith("WEBP")) return ".webp";
+        if (signature.startsWith("BM")) return ".bmp";
+        if (signature.length() == 12 && signature.substring(4).equals("ftypavif")) return ".avif";
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported or invalid raster image");
+    }
+
+    private void removeFailedUpload(Path path) {
+        try { Files.deleteIfExists(path); }
+        catch (IOException failure) {
+            LoggerFactory.getLogger(ToiletImageService.class).warn("Cannot remove a failed upload", failure);
+        }
+    }
+
+    public List<ToiletImageDto> getByToilet(UUID toiletId) {
+        return imageRepository.findByToiletId(toiletId).stream().map(this::withThumbnail).toList();
+    }
+
+    private ToiletImageDto withThumbnail(ToiletImage image) {
+        String filename = localFilename(image.getImageUrl());
+        if (filename != null) {
+            String thumbnail = ThumbnailService.thumbnailFilename(filename);
+            try {
+                if (findReadableImage(thumbnail) != null) {
+                    return ToiletImageDto.from(image, baseUrl + "/" + thumbnail);
+                }
+            } catch (IOException | ResponseStatusException failure) {
+                LoggerFactory.getLogger(ToiletImageService.class).warn("Cannot read thumbnail for {}", image.getId(), failure);
+            }
+        }
+        return ToiletImageDto.from(image);
+    }
+
+    String localFilename(String imageUrl) {
+        String prefix = baseUrl + "/";
+        if (imageUrl == null || !imageUrl.startsWith(prefix)) return null;
+        String filename = imageUrl.substring(prefix.length());
+        return filename.matches("[^/\\\\]+\\.(?i:jpg|jpeg|png|gif|webp|bmp|avif)") ? filename : null;
+    }
+
+    public Resource loadImageAsResource(String filename) throws IOException {
+        Path file = findReadableImage(filename);
+        return file == null ? null : new UrlResource(file.toUri());
+    }
+
+    Path findReadableImage(String filename) throws IOException {
+        Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
+        Path file = root.resolve(filename).normalize();
+        if (!root.equals(file.getParent())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image path");
+        }
+        if (!filename.toLowerCase(java.util.Locale.ROOT).matches(".+\\.(jpg|jpeg|png|gif|webp|bmp|avif)")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported image type");
+        }
+        if (!Files.isRegularFile(file) || !Files.isReadable(file)) return null;
+        if (!file.toRealPath().startsWith(root.toRealPath())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image path");
+        }
+        return file;
+    }
+}
+</file>
+
+<file path="src/main/resources/application.properties">
+spring.application.name=rest-demo
+server.port=18080
+spring.jpa.generate-ddl=false
+spring.jpa.defer-datasource-initialization=true
+spring.sql.init.mode=always
+# 02-users.sql documents the no-default-accounts policy and contains no SQL.
+spring.sql.init.data-locations=classpath:sql/01-auth.sql,classpath:sql/03-achievements.sql,classpath:sql/04-toilets.sql
+spring.datasource.url=${ENSER_DB_URL:jdbc:postgresql://localhost:15432/library}
+spring.datasource.username=${ENSER_DB_USER:admin}
+spring.datasource.password=${ENSER_DB_PASSWORD:admin}
+spring.data.redis.host=${ENSER_REDIS_HOST:localhost}
+spring.data.redis.port=${ENSER_REDIS_PORT:6379}
+spring.cache.type=caffeine
+spring.cache.cache-names=achievements
+spring.cache.caffeine.spec=expireAfterWrite=15m
+spring.jackson.serialization.indent-output=true
+spring.jackson.mapper.default-view-inclusion=true
+auth.jwt.ttl=PT15M
+auth.refresh.ttl=P7D
+keystore.password=${ENSER_KEYSTORE_PASSWORD:123456789}
+keystore.private.name=${ENSER_KEY_ALIAS:jwt}
+keystore.private.password=${ENSER_KEY_PASSWORD:123456789}
+springdoc.swagger-ui.path=/docs/swagger
+springdoc.api-docs.path=/docs/oas
+
+# Images upload
+app.images.upload-dir=./uploads/toilet-images
+app.images.base-url=/images
+
+# Gamification
+app.gamification.points-per-review=10
+app.gamification.points-per-image=5
+app.gamification.level-thresholds=0,50,150,300,500,750,1000
+spring.jpa.hibernate.ddl-auto=update
+keystore.location=${ENSER_KEYSTORE_LOCATION:classpath:keys.p12}
+spring.data.redis.password=${ENSER_REDIS_PASSWORD:}
+auth.cookie.path=/
+auth.cookie.secure=true
+spring.servlet.multipart.max-file-size=10MB
+spring.servlet.multipart.max-request-size=11MB
+
+# Preserve existing unique constraints during incremental schema initialization.
+spring.jpa.properties.hibernate.schema_update.unique_constraint_strategy=RECREATE_QUIETLY
 </file>
 
 <file path="src/test/java/gal/usc/etse/es/shitRun/controller/ToiletReviewCursorControllerTest.java">
@@ -9527,6 +9465,66 @@ class ToiletReviewCursorControllerTest {
                             .anyRequest().authenticated()).build();
         }
     }
+}
+</file>
+
+<file path="build.gradle">
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.0.0-SNAPSHOT'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'gal.usc.etse.es'
+version = '0.0.1-SNAPSHOT'
+description = 'rest-demo'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.spring.io/snapshot' }
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    implementation 'org.springframework.boot:spring-boot-starter-cache'
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+    implementation 'com.bucket4j:bucket4j_jdk17-core:8.16.0'
+    implementation 'org.springframework.boot:spring-boot-starter-hateoas'
+    implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
+    implementation 'com.github.java-json-tools:json-patch:1.13'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.0-RC1'
+
+    compileOnly 'org.projectlombok:lombok'
+    annotationProcessor 'org.projectlombok:lombok'
+
+    testCompileOnly 'org.projectlombok:lombok'
+    testAnnotationProcessor 'org.projectlombok:lombok'
+
+    testImplementation 'org.springframework.security:spring-security-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    developmentOnly 'org.springframework.boot:spring-boot-devtools'
+    developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
+
+    runtimeOnly 'org.postgresql:postgresql'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.13.0'
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.13.0'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }
 </file>
 
