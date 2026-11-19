@@ -45,6 +45,7 @@ export interface ToiletImage {
   toiletId: string;
   userId: string;
   imageUrl: string;
+  thumbnailUrl?: string;
   createdAt: string;
 }
 

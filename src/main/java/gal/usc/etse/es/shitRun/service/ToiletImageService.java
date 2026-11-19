@@ -109,13 +109,40 @@ public class ToiletImageService {
     }
 
     public List<ToiletImageDto> getByToilet(UUID toiletId) {
-        return imageRepository.findByToiletId(toiletId).stream().map(ToiletImageDto::from).toList();
+        return imageRepository.findByToiletId(toiletId).stream().map(this::withThumbnail).toList();
+    }
+
+    private ToiletImageDto withThumbnail(ToiletImage image) {
+        String filename = localFilename(image.getImageUrl());
+        if (filename != null) {
+            String thumbnail = ThumbnailService.thumbnailFilename(filename);
+            try {
+                if (findReadableImage(thumbnail) != null) {
+                    return ToiletImageDto.from(image, baseUrl + "/" + thumbnail);
+                }
+            } catch (IOException | ResponseStatusException failure) {
+                LoggerFactory.getLogger(ToiletImageService.class).warn("Cannot read thumbnail for {}", image.getId(), failure);
+            }
+        }
+        return ToiletImageDto.from(image);
+    }
+
+    String localFilename(String imageUrl) {
+        String prefix = baseUrl + "/";
+        if (imageUrl == null || !imageUrl.startsWith(prefix)) return null;
+        String filename = imageUrl.substring(prefix.length());
+        return filename.matches("[^/\\\\]+\\.(?i:jpg|jpeg|png|gif|webp|bmp|avif)") ? filename : null;
     }
 
     public Resource loadImageAsResource(String filename) throws IOException {
+        Path file = findReadableImage(filename);
+        return file == null ? null : new UrlResource(file.toUri());
+    }
+
+    Path findReadableImage(String filename) throws IOException {
         Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
         Path file = root.resolve(filename).normalize();
-        if (!file.startsWith(root) || !file.getParent().equals(root)) {
+        if (!root.equals(file.getParent())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image path");
         }
         if (!filename.toLowerCase(java.util.Locale.ROOT).matches(".+\\.(jpg|jpeg|png|gif|webp|bmp|avif)")) {
@@ -125,6 +152,6 @@ public class ToiletImageService {
         if (!file.toRealPath().startsWith(root.toRealPath())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid image path");
         }
-        return new UrlResource(file.toUri());
+        return file;
     }
 }

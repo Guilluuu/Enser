@@ -382,7 +382,13 @@ export const ToiletSheet: React.FC<ToiletSheetProps> = ({
                     className="aspect-square rounded-2xl overflow-hidden bg-zinc-100 border border-zinc-200/50 shadow-xs relative group"
                   >
                     <img
-                      src={img.imageUrl}
+                      key={img.thumbnailUrl || img.imageUrl}
+                      src={img.thumbnailUrl || img.imageUrl}
+                      onError={({ currentTarget }) => {
+                        if (currentTarget.getAttribute('src') !== img.imageUrl) {
+                          currentTarget.src = img.imageUrl;
+                        }
+                      }}
                       alt="Foto de baño"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                     />
