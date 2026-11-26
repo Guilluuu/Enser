@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Lock, Mail, User as UserIcon, ArrowRight, ShieldCheck } from 'lucide-react';
 import { isAxiosError } from 'axios';
+import { api } from '../../api/axios';
 import { authApi } from '../../api/endpoints';
 import { useAuthStore } from '../../store/authStore';
 
@@ -8,15 +9,26 @@ interface AuthSheetProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  googleError?: string;
 }
 
-export const AuthSheet: React.FC<AuthSheetProps> = ({ isOpen, onClose, onSuccess }) => {
+export const AuthSheet: React.FC<AuthSheetProps> = ({ isOpen, onClose, onSuccess, googleError }) => {
   const [isRegister, setIsRegister] = useState(false);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
+    api.get<{ google: boolean }>('/auth/providers', { signal: controller.signal })
+      .then(({ data }) => setGoogleEnabled(data.google))
+      .catch(() => { if (!controller.signal.aborted) setGoogleEnabled(false); });
+    return () => controller.abort();
+  }, [isOpen]);
 
   const { setAuth } = useAuthStore();
 
@@ -83,9 +95,9 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({ isOpen, onClose, onSuccess
             : 'Accede con tu cuenta para interactuar con la comunidad.'}
         </p>
 
-        {error && (
+        {(error || googleError) && (
           <div className="mb-4 p-3 rounded-xl bg-red-50 text-red-700 text-xs border border-red-100 font-normal">
-            {error}
+            {error || googleError}
           </div>
         )}
 
@@ -149,6 +161,13 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({ isOpen, onClose, onSuccess
             )}
           </button>
         </form>
+
+        {googleEnabled && (
+          <a href="/api/auth/oauth2/authorization/google"
+            className="mt-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-center text-xs font-medium text-zinc-900 hover:bg-zinc-50">
+            Continuar con Google
+          </a>
+        )}
 
         <div className="mt-5 text-center">
           <button

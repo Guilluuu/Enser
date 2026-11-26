@@ -26,6 +26,9 @@ public class UserService implements UserDetailsService {
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private GoogleAccounts googleAccounts;
+
     @Override
     public gal.usc.etse.es.shitRun.model.entity.User loadUserByUsername(String username) throws UsernameNotFoundException {
         return userRepository.findByUsername(username).orElseThrow(() -> new UsernameNotFoundException(username));
@@ -45,6 +48,12 @@ public class UserService implements UserDetailsService {
 
     @Transactional(rollbackFor = DuplicateUserException.class)
     public User create(User user) throws DuplicateUserException {
+        if (googleAccounts != null && user.email() != null) {
+            googleAccounts.lockEmail(user.email());
+            if (userRepository.existsByEmailIgnoreCaseAndGoogleSubjectIsNotNull(user.email())) {
+                throw new DuplicateUserException(user.username());
+            }
+        }
         var dbUser = userRepository.findByUsername(user.username());
         if (dbUser.isPresent()) {
             throw new DuplicateUserException(user.username());

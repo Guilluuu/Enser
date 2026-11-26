@@ -36,6 +36,14 @@ public class AuthenticationController {
     @Value("${auth.cookie.path:/}")
     private String cookiePath = "/";
 
+    @Value("${auth.google.enabled:false}")
+    private boolean googleEnabled;
+
+    @GetMapping("providers")
+    public java.util.Map<String, Boolean> providers() {
+        return java.util.Map.of("google", googleEnabled);
+    }
+
     @Operation(
             summary = "Authenticate into the application",
             description = "Authenticates the user into the application and gets a JWT token in the Authorization header"
@@ -81,7 +89,7 @@ public class AuthenticationController {
                 .build();
     }
 
-    private ResponseCookie refreshCookie(String value, Duration age) {
+    ResponseCookie refreshCookie(String value, Duration age) {
         return ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, value).secure(secureCookie).httpOnly(true)
                 .sameSite("Strict").path(cookiePath).maxAge(age).build();
     }

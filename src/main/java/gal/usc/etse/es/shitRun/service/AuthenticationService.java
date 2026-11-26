@@ -61,6 +61,10 @@ public class AuthenticationService {
                 UsernamePasswordAuthenticationToken.unauthenticated(username, credentials.password()));
         var user = userRepository.findByUsername(auth.getName())
                 .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
+        return startSession(user);
+    }
+
+    public LoginResult startSession(gal.usc.etse.es.shitRun.model.entity.User user) {
         return issueToken(user, loginVersion(user.getUuid().toString()));
     }
 

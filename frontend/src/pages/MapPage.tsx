@@ -12,7 +12,12 @@ import { isAxiosError } from 'axios';
 import { Toilet, Review, CreateReviewRequest } from '../types';
 import { Plus, User as UserIcon, Crown, Check } from 'lucide-react';
 
-export const MapPage: React.FC = () => {
+interface MapPageProps {
+  googleError?: string;
+  dismissGoogleError: () => void;
+}
+
+export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleError }) => {
   const queryClient = useQueryClient();
   const { user, isAuthenticated } = useAuthStore();
 
@@ -358,8 +363,12 @@ export const MapPage: React.FC = () => {
 
       {/* AUTH SHEET */}
       <AuthSheet
-        isOpen={isAuthOpen}
-        onClose={() => setIsAuthOpen(false)}
+        isOpen={isAuthOpen || Boolean(googleError)}
+        googleError={googleError}
+        onClose={() => {
+          dismissGoogleError();
+          setIsAuthOpen(false);
+        }}
         onSuccess={() => {
           showToast('Sesión iniciada correctamente');
         }}

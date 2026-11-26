@@ -36,7 +36,14 @@ public class AuthenticationConfiguration {
 
     @Bean
     public AuthenticationManager authenticationManager(UserDetailsService userDetailsService, PasswordEncoder passwordEncoder) {
-        DaoAuthenticationProvider authenticationProvider = new DaoAuthenticationProvider(userDetailsService);
+        DaoAuthenticationProvider authenticationProvider = new DaoAuthenticationProvider(username -> {
+            var user = userDetailsService.loadUserByUsername(username);
+            if (user instanceof gal.usc.etse.es.shitRun.model.entity.User entity
+                    && entity.getGoogleSubject() != null) {
+                throw new org.springframework.security.core.userdetails.UsernameNotFoundException(username);
+            }
+            return user;
+        });
         authenticationProvider.setPasswordEncoder(passwordEncoder);
 
         return new ProviderManager(authenticationProvider);
