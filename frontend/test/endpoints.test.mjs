@@ -38,6 +38,26 @@ test('monthly toilet keeps the empty-result behavior', async () => {
   assert.equal(await toiletsApi.getToiletOfMonth('A Coruña'), null);
 });
 
+test('nearest toilet uses device coordinates and preserves the distance', async () => {
+  const result = { toilet: { id: 'nearest' }, distanceMeters: 350.5 };
+  api.defaults.adapter = async (config) => {
+    assert.equal(config.method, 'get');
+    assert.equal(config.url, '/toilets/nearest');
+    assert.deepEqual(config.params, { latitude: 42.88, longitude: -8.54 });
+    return response(config, result);
+  };
+  assert.deepEqual(await toiletsApi.getNearest(42.88, -8.54), result);
+});
+
+test('nearest toilet distinguishes an empty catalogue from a failed request', async () => {
+  api.defaults.adapter = async (config) => ({ ...response(config, ''), status: 204 });
+  assert.equal(await toiletsApi.getNearest(0, 0), null);
+  api.defaults.adapter = async (config) => {
+    throw new AxiosError('Network error', 'ERR_NETWORK', config);
+  };
+  await assert.rejects(toiletsApi.getNearest(0, 0), { code: 'ERR_NETWORK' });
+});
+
 test('editing sends JSON-Patch with changed scores and false flags only', async () => {
   api.defaults.adapter = async (config) => {
     assert.equal(config.method, 'patch');

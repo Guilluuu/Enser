@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { Tier } from '../types';
 
-export function createToiletMarkerIcon(tier: Tier, stars: number, hasGoldenCrown: boolean): L.DivIcon {
+export function createToiletMarkerIcon(tier: Tier, stars: number, hasGoldenCrown: boolean, isNearest = false): L.DivIcon {
   const tierClass = `tier-${tier.toLowerCase()}-solid`;
   const formattedStars = stars > 0 ? stars.toFixed(1) : '—';
 
@@ -25,7 +25,7 @@ export function createToiletMarkerIcon(tier: Tier, stars: number, hasGoldenCrown
 
   return L.divIcon({
     html,
-    className: 'custom-leaflet-marker',
+    className: isNearest ? 'custom-leaflet-marker nearest-toilet-marker' : 'custom-leaflet-marker',
     iconSize: [38, 48],
     iconAnchor: [19, 44],
     popupAnchor: [0, -44],

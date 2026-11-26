@@ -38,6 +38,19 @@ public interface ToiletRepository extends JpaRepository<Toilet, UUID> {
             @Param("maxLng") BigDecimal maxLng
     );
 
+    // The Haversine term increases with great-circle distance. Rank by it directly.
+    @Query(value = """
+            SELECT t.* FROM {h-schema}toilets t
+            ORDER BY
+                power(sin(radians(t.latitude - :latitude) / 2), 2)
+                + sin(radians(90 - abs(t.latitude))) * sin(radians(90 - abs(:latitude)))
+                    * power(sin(radians(least(abs(t.longitude - :longitude),
+                        360 - abs(t.longitude - :longitude))) / 2), 2),
+                t.id
+            LIMIT 1
+            """, nativeQuery = true)
+    Optional<Toilet> findNearest(@Param("latitude") BigDecimal latitude, @Param("longitude") BigDecimal longitude);
+
     @Query(value = "SELECT * FROM toilets t WHERE LOWER(t.city) = LOWER(:city) ORDER BY t.average_stars DESC LIMIT 1", nativeQuery = true)
     Optional<Toilet> findTopByCityIgnoreCase(@Param("city") String city);
 

@@ -1,10 +1,13 @@
 package gal.usc.etse.es.shitRun.controller;
 
 import com.fasterxml.jackson.annotation.JsonView;
+import gal.usc.etse.es.shitRun.model.dto.NearestToiletDto;
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
 import gal.usc.etse.es.shitRun.model.dto.ReviewCursorPage;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import org.jspecify.annotations.Nullable;
 import gal.usc.etse.es.shitRun.model.dto.ToiletDto;
@@ -20,6 +23,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.data.domain.Page;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -73,6 +77,18 @@ public class ToiletController {
             @Parameter(description = "Maximum longitude", example = "-8.5") @RequestParam BigDecimal maxLng
     ) {
         return ResponseEntity.ok(toiletService.getInBoundingBox(minLat, maxLat, minLng, maxLng));
+    }
+
+    @GetMapping(path = "nearest", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("permitAll()")
+    @Operation(summary = "Find the nearest public toilet", description = "Search the full catalogue by great-circle distance")
+    public ResponseEntity<NearestToiletDto> getNearest(
+            @RequestParam("latitude") @DecimalMin("-90") @DecimalMax("90") BigDecimal latitude,
+            @RequestParam("longitude") @DecimalMin("-180") @DecimalMax("180") BigDecimal longitude
+    ) {
+        return toiletService.getNearest(latitude, longitude)
+                .map(result -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result))
+                .orElseGet(() -> ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build());
     }
 
     @GetMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)

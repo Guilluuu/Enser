@@ -65,6 +65,11 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
 }
 
+.nearest-toilet-marker .marker-pin-modern {
+  outline: 3px solid #b91c1c;
+  outline-offset: 1px;
+}
+
 .marker-score {
   transform: rotate(45deg);
   display: flex;

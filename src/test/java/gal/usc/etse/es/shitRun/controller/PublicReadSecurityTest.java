@@ -28,6 +28,7 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -94,6 +95,28 @@ class PublicReadSecurityTest {
         mvc.perform(get("/toilets/month").param("city", "Unknown"))
                 .andExpect(status().isNotFound());
         verify(context.getBean(ToiletService.class)).getToiletOfTheMonth("Santiago");
+    }
+
+    @Test void nearestToiletReturnsTheToiletAndDistanceWithoutAuthentication() throws Exception {
+        var toilets = context.getBean(ToiletService.class);
+        var toilet = ToiletDto.from(new Toilet().setId(ID).setCity("Santiago"));
+        when(toilets.getNearest(new BigDecimal("42.88"), new BigDecimal("-8.54")))
+                .thenReturn(Optional.of(new NearestToiletDto(toilet, 350.5)));
+
+        mvc.perform(get("/toilets/nearest").param("latitude", "42.88").param("longitude", "-8.54"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.toilet.id").value(ID.toString()))
+                .andExpect(jsonPath("$.distanceMeters").value(350.5));
+        mvc.perform(get("/toilets/nearest").param("latitude", "-90").param("longitude", "180"))
+                .andExpect(status().isNoContent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"latitude=91&longitude=0", "latitude=0&longitude=-181",
+            "latitude=NaN&longitude=0", "longitude=0"})
+    void nearestToiletRejectsInvalidOrMissingCoordinates(String query) throws Exception {
+        mvc.perform(get("/toilets/nearest?" + query)).andExpect(status().isBadRequest());
+        verify(context.getBean(ToiletService.class), never()).getNearest(any(), any());
     }
 
     @ParameterizedTest

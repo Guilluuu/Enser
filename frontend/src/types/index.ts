@@ -21,6 +21,11 @@ export interface Toilet {
   createdAt: string;
 }
 
+export interface NearestToilet {
+  toilet: Toilet;
+  distanceMeters: number;
+}
+
 export interface Review {
   id: string;
   userId: string;

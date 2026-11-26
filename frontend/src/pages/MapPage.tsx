@@ -10,11 +10,19 @@ import { toiletsApi, reviewsApi, imagesApi, authApi } from '../api/endpoints';
 import { useAuthStore } from '../store/authStore';
 import { isAxiosError } from 'axios';
 import { Toilet, Review, CreateReviewRequest } from '../types';
-import { Plus, User as UserIcon, Crown, Check } from 'lucide-react';
+import { Plus, User as UserIcon, Crown, Check, CircleAlert, LoaderCircle } from 'lucide-react';
 
 interface MapPageProps {
   googleError?: string;
   dismissGoogleError: () => void;
+}
+
+function formatDistance(meters: number): string {
+  return new Intl.NumberFormat('es-ES', {
+    style: 'unit',
+    unit: meters < 1000 ? 'meter' : 'kilometer',
+    maximumFractionDigits: meters < 1000 ? 0 : 1,
+  }).format(meters < 1000 ? meters : meters / 1000);
 }
 
 export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleError }) => {
@@ -44,7 +52,9 @@ export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleErro
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isAddingToilet, setIsAddingToilet] = useState(false);
   const [pendingCoords, setPendingCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; isError: boolean } | null>(null);
+  const [isFindingToilet, setIsFindingToilet] = useState(false);
+  const [nearestToilet, setNearestToilet] = useState<Toilet | null>(null);
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
@@ -54,10 +64,50 @@ export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleErro
     setSelectedToilet(toilet);
   };
 
-  const showToast = (msg: string) => {
+  const showToast = (message: string, isError = false) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToastMessage(msg);
-    toastTimer.current = setTimeout(() => setToastMessage(null), 5000);
+    setToast({ message, isError });
+    toastTimer.current = setTimeout(() => setToast(null), 5000);
+  };
+
+  const findNearestToilet = async () => {
+    if (isFindingToilet) return;
+    const geolocation = navigator.geolocation;
+    if (!geolocation) {
+      showToast('El navegador no puede acceder a tu ubicación.', true);
+      return;
+    }
+
+    setIsFindingToilet(true);
+    setNearestToilet(null);
+    try {
+      const position = await new Promise<GeolocationPosition | null>((resolve) => {
+        geolocation.getCurrentPosition(resolve, (error) => {
+          showToast(error.code === error.PERMISSION_DENIED
+            ? 'Permite el acceso a tu ubicación en el navegador para usar Run&Shit.'
+            : 'No se pudo obtener tu ubicación. Vuelve a intentarlo.', true);
+          resolve(null);
+        }, { maximumAge: 0, timeout: 10000 });
+      });
+      if (!position) return;
+
+      const { latitude, longitude } = position.coords;
+      const result = await toiletsApi.getNearest(latitude, longitude);
+      if (!result) {
+        showToast('Todavía no hay baños registrados.');
+        return;
+      }
+
+      const { toilet, distanceMeters } = result;
+      const cityLabel = toilet.city ? ` en ${toilet.city}` : '';
+      selectToilet(null);
+      setNearestToilet(toilet);
+      showToast(`Baño más cercano${cityLabel} · ${formatDistance(distanceMeters)} en línea recta`);
+    } catch {
+      showToast('No se pudo buscar el baño más cercano. Comprueba tu conexión y vuelve a intentarlo.', true);
+    } finally {
+      setIsFindingToilet(false);
+    }
   };
 
   // 1. Fetch toilets within map bounds
@@ -234,6 +284,7 @@ export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleErro
       <MapView
         toilets={toilets}
         selectedToiletId={selectedToilet?.id || null}
+        nearestToilet={nearestToilet}
         onSelectToilet={selectToilet}
         onBoundsChange={setBounds}
         onMapClick={handleMapClick}
@@ -305,13 +356,27 @@ export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleErro
         </button>
       </div>
 
-      {/* TOAST FEEDBACK NOTIFICATION */}
-      {toastMessage && (
-        <div role="status" aria-live="polite" className="absolute bottom-6 right-6 z-[60] bg-zinc-900/95 text-white backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-2xl text-xs font-medium animate-in fade-in slide-in-from-bottom duration-200 flex items-center gap-2 border border-white/10">
-          <Check className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
+      <button
+        type="button"
+        onClick={() => { void findNearestToilet(); }}
+        disabled={isFindingToilet}
+        aria-busy={isFindingToilet}
+        className="absolute bottom-7 right-6 z-20 flex min-h-11 items-center gap-2 rounded-2xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white shadow-xl transition-colors hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 cursor-pointer disabled:cursor-wait disabled:hover:bg-red-700"
+      >
+        {isFindingToilet && <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />}
+        Run&amp;Shit
+      </button>
+
+      <div role="status" aria-atomic="true" className="pointer-events-none absolute inset-x-6 bottom-22 z-[60] flex justify-end">
+        {toast && (
+          <div className="flex min-w-0 max-w-md items-center gap-2 break-words rounded-2xl border border-white/10 bg-zinc-900/95 px-4 py-2.5 text-xs font-medium text-white shadow-2xl backdrop-blur-md">
+            {toast.isError
+              ? <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-red-300" />
+              : <Check aria-hidden="true" className="size-3.5 shrink-0 text-emerald-400" />}
+            <span>{toast.message}</span>
+          </div>
+        )}
+      </div>
 
       {/* BOTTOM SHEET DETAIL */}
       <ToiletSheet

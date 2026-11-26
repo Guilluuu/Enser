@@ -1,6 +1,7 @@
 package gal.usc.etse.es.shitRun.service;
 
 import gal.usc.etse.es.shitRun.exception.ToiletNotFoundException;
+import gal.usc.etse.es.shitRun.model.dto.NearestToiletDto;
 import gal.usc.etse.es.shitRun.model.dto.ToiletDto;
 import gal.usc.etse.es.shitRun.model.entity.Toilet;
 import gal.usc.etse.es.shitRun.model.entity.User;
@@ -23,6 +24,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class ToiletService {
+    private static final double EARTH_RADIUS_METERS = 6_371_000;
+
     private final ToiletRepository toiletRepository;
     private final ReviewRepository reviewRepository;
     private final UserRepository userRepository;
@@ -76,6 +79,24 @@ public class ToiletService {
                 .setCreatedAt(LocalDateTime.now());
 
         return ToiletDto.from(toiletRepository.save(toilet));
+    }
+
+    public Optional<NearestToiletDto> getNearest(BigDecimal latitude, BigDecimal longitude) {
+        return toiletRepository.findNearest(latitude, longitude)
+                .map(toilet -> new NearestToiletDto(ToiletDto.from(toilet), distanceMeters(latitude, longitude, toilet)));
+    }
+
+    private double distanceMeters(BigDecimal latitude, BigDecimal longitude, Toilet toilet) {
+        double latitudeDelta = toilet.getLatitude().subtract(latitude).doubleValue();
+        double longitudeDelta = toilet.getLongitude().subtract(longitude).abs().doubleValue();
+        double shortestLongitudeDelta = Math.min(longitudeDelta, 360 - longitudeDelta);
+        double latitudeTerm = Math.sin(Math.toRadians(latitudeDelta) / 2);
+        double longitudeTerm = Math.sin(Math.toRadians(shortestLongitudeDelta) / 2);
+        double originLatitudeFactor = Math.sin(Math.toRadians(90 - Math.abs(latitude.doubleValue())));
+        double toiletLatitudeFactor = Math.sin(Math.toRadians(90 - Math.abs(toilet.getLatitude().doubleValue())));
+        double haversine = latitudeTerm * latitudeTerm
+                + originLatitudeFactor * toiletLatitudeFactor * longitudeTerm * longitudeTerm;
+        return 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(Math.min(1, haversine)));
     }
 
     @Transactional

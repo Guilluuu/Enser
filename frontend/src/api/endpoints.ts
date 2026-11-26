@@ -1,6 +1,7 @@
 import { api, refreshSession } from './axios.ts';
 import type {
   Toilet,
+  NearestToilet,
   Review,
   ToiletImage,
   Achievement,
@@ -44,6 +45,13 @@ export const toiletsApi = {
   getToilet: async (id: string): Promise<Toilet> => {
     const res = await api.get(`/toilets/${id}`);
     return res.data;
+  },
+  getNearest: async (latitude: number, longitude: number): Promise<NearestToilet | null> => {
+    const res = await api.get<NearestToilet>('/toilets/nearest', {
+      params: { latitude, longitude },
+      timeout: 10000,
+    });
+    return res.status === 204 ? null : res.data;
   },
   createToilet: async (data: CreateToiletRequest): Promise<Toilet> => {
     const res = await api.post('/toilets', {

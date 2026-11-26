@@ -14,6 +14,7 @@ import { Crosshair, Plus } from 'lucide-react';
 interface MapViewProps {
   toilets: Toilet[];
   selectedToiletId: string | null;
+  nearestToilet: Toilet | null;
   onSelectToilet: (toilet: Toilet) => void;
   onBoundsChange: (bounds: {
     minLat: number;
@@ -71,6 +72,14 @@ function MapEventsWatcher({
   return null;
 }
 
+function NearestToiletFocus({ toilet }: { toilet: Toilet | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (toilet) map.setView([toilet.latitude, toilet.longitude], 16, { animate: false });
+  }, [map, toilet]);
+  return null;
+}
+
 // User location locator button
 function UserLocationControl() {
   const map = useMap();
@@ -113,6 +122,7 @@ function UserLocationControl() {
 
 export const MapView: React.FC<MapViewProps> = ({
   toilets,
+  nearestToilet,
   onSelectToilet,
   onBoundsChange,
   onMapClick,
@@ -120,6 +130,9 @@ export const MapView: React.FC<MapViewProps> = ({
 }) => {
   // Default position: Santiago de Compostela
   const defaultCenter: [number, number] = [42.8782, -8.5448];
+  const mapToilets = nearestToilet && !toilets.some((toilet) => toilet.id === nearestToilet.id)
+    ? [...toilets, nearestToilet]
+    : toilets;
 
   return (
     <div className="relative w-full h-full">
@@ -142,22 +155,24 @@ export const MapView: React.FC<MapViewProps> = ({
         />
 
         <UserLocationControl />
+        <NearestToiletFocus toilet={nearestToilet} />
 
-        {toilets.map((toilet) => (
-          <Marker
-            key={toilet.id}
-            position={[toilet.latitude, toilet.longitude]}
-            interactive={true}
-            icon={createToiletMarkerIcon(
-              toilet.tier,
-              toilet.averageStars,
-              toilet.hasGoldenCrown
-            )}
-            eventHandlers={{
-              click: () => onSelectToilet(toilet),
-            }}
-          />
-        ))}
+        {mapToilets.map((toilet) => {
+          const isNearest = toilet.id === nearestToilet?.id;
+          return (
+            <Marker
+              key={toilet.id}
+              position={[toilet.latitude, toilet.longitude]}
+              interactive={true}
+              title={toilet.city ? `Baño público en ${toilet.city}` : 'Baño público'}
+              zIndexOffset={isNearest ? 1000 : 0}
+              icon={createToiletMarkerIcon(toilet.tier, toilet.averageStars, toilet.hasGoldenCrown, isNearest)}
+              eventHandlers={{
+                click: () => onSelectToilet(toilet),
+              }}
+            />
+          );
+        })}
       </MapContainer>
 
       {/* Helper banner when in 'add toilet' placement mode */}
