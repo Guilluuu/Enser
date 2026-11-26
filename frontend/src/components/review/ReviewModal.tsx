@@ -1,57 +1,54 @@
 import React, { useState } from 'react';
-import { CreateReviewRequest, Review } from '../../types';
+import type { CreateReviewRequest, Review } from '../../types';
 import { X, Star, Layers, Accessibility, Eye, Wind, Droplets, Baby, Armchair } from 'lucide-react';
 
 interface ReviewModalProps {
-  toiletId: string;
-  isOpen: boolean;
   initialReview?: Review;
   onClose: () => void;
   onSubmit: (data: CreateReviewRequest) => void;
   isSubmitting: boolean;
 }
 
-// Unmount the form on close and remount on identity/mode changes to reset every field.
-export const ReviewModal: React.FC<ReviewModalProps> = (props) => {
-  if (!props.isOpen) return null;
-  return <ReviewForm key={`${props.toiletId}:${props.initialReview?.id ?? 'new'}`} {...props} />;
-};
+const scores = [1, 2, 3, 4, 5];
+const scoreFields = [
+  { field: 'cleanScore', label: 'Nivel de limpieza' },
+  { field: 'smellScore', label: 'Olor percibido' },
+] as const;
 
-const ReviewForm: React.FC<ReviewModalProps> = ({
+const features = [
+  { field: 'hasPaper', label: 'Papel higiénico', Icon: Layers },
+  { field: 'isAccessible', label: 'Accesible', Icon: Accessibility },
+  { field: 'hasMirror', label: 'Espejo', Icon: Eye },
+  { field: 'hasDryer', label: 'Secador', Icon: Wind },
+  { field: 'hasDiaperTable', label: 'Cambiador', Icon: Baby },
+  { field: 'hasBenches', label: 'Bancos', Icon: Armchair },
+  { field: 'hasShowers', label: 'Duchas', Icon: Droplets },
+] as const;
+
+export const ReviewModal: React.FC<ReviewModalProps> = ({
   onClose,
   onSubmit,
   isSubmitting,
   initialReview,
 }) => {
-  const [stars, setStars] = useState(initialReview?.stars ?? 5);
-  const [opinionText, setOpinionText] = useState(initialReview?.opinionText ?? '');
-  const [hasPaper, setHasPaper] = useState(initialReview?.hasPaper ?? true);
-  const [isAccessible, setIsAccessible] = useState(initialReview?.isAccessible ?? false);
-  const [smellScore, setSmellScore] = useState(initialReview?.smellScore ?? 4);
-  const [cleanScore, setCleanScore] = useState(initialReview?.cleanScore ?? 4);
-  const [hasMirror, setHasMirror] = useState(initialReview?.hasMirror ?? true);
-  const [hasDryer, setHasDryer] = useState(initialReview?.hasDryer ?? false);
-  const [hasShowers, setHasShowers] = useState(initialReview?.hasShowers ?? false);
-  const [hasDiaperTable, setHasDiaperTable] = useState(initialReview?.hasDiaperTable ?? false);
-  const [hasBenches, setHasBenches] = useState(initialReview?.hasBenches ?? false);
-
+  const [draft, setDraft] = useState<CreateReviewRequest>(() => ({
+    stars: initialReview?.stars ?? 5,
+    opinionText: initialReview?.opinionText ?? '',
+    hasPaper: initialReview?.hasPaper ?? true,
+    isAccessible: initialReview?.isAccessible ?? false,
+    smellScore: initialReview?.smellScore ?? 4,
+    cleanScore: initialReview?.cleanScore ?? 4,
+    hasMirror: initialReview?.hasMirror ?? true,
+    hasDryer: initialReview?.hasDryer ?? false,
+    hasShowers: initialReview?.hasShowers ?? false,
+    hasDiaperTable: initialReview?.hasDiaperTable ?? false,
+    hasBenches: initialReview?.hasBenches ?? false,
+  }));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
-    onSubmit({
-      stars,
-      opinionText,
-      hasPaper,
-      isAccessible,
-      smellScore,
-      cleanScore,
-      hasMirror,
-      hasDryer,
-      hasShowers,
-      hasDiaperTable,
-      hasBenches,
-    });
+    onSubmit(draft);
   };
 
   return (
@@ -82,16 +79,16 @@ const ReviewForm: React.FC<ReviewModalProps> = ({
               Puntuación general
             </span>
             <div className="flex items-center gap-1.5">
-              {[1, 2, 3, 4, 5].map((s) => (
+              {scores.map((score) => (
                 <button
                   type="button"
-                  key={s}
-                  onClick={() => setStars(s)}
+                  key={score}
+                  onClick={() => setDraft((current) => ({ ...current, stars: score }))}
                   className="p-1 hover:scale-110 active:scale-95 transition-transform cursor-pointer"
                 >
                   <Star
                     className={`w-7 h-7 transition-colors ${
-                      s <= stars
+                      score <= draft.stars
                         ? 'fill-amber-400 text-amber-400'
                         : 'text-zinc-200 fill-zinc-200'
                     }`}
@@ -108,8 +105,8 @@ const ReviewForm: React.FC<ReviewModalProps> = ({
             </label>
             <textarea
               rows={3}
-              value={opinionText}
-              onChange={(e) => setOpinionText(e.target.value)}
+              value={draft.opinionText}
+              onChange={({ target: { value } }) => setDraft((current) => ({ ...current, opinionText: value }))}
               placeholder="Estado general, accesos, mantenimiento..."
               className="w-full text-xs rounded-xl border border-zinc-200 p-3 text-zinc-800 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-900 focus:border-zinc-900 transition-all resize-none"
             />
@@ -117,51 +114,30 @@ const ReviewForm: React.FC<ReviewModalProps> = ({
 
           {/* Segmented Score Pills: Clean & Smell */}
           <div className="space-y-3 bg-zinc-50/70 p-3.5 rounded-2xl border border-zinc-100">
-            <div>
-              <div className="flex justify-between items-center mb-1.5 text-xs">
-                <span className="font-medium text-zinc-700">Nivel de limpieza</span>
-                <span className="text-zinc-500 font-semibold">{cleanScore}/5</span>
+            {scoreFields.map(({ field, label }) => (
+              <div key={field}>
+                <div className="flex justify-between items-center mb-1.5 text-xs">
+                  <span className="font-medium text-zinc-700">{label}</span>
+                  <span className="text-zinc-500 font-semibold">{draft[field]}/5</span>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5 bg-zinc-200/50 p-1 rounded-xl">
+                  {scores.map((score) => (
+                    <button
+                      type="button"
+                      key={score}
+                      onClick={() => setDraft((current) => ({ ...current, [field]: score }))}
+                      className={`py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                        draft[field] === score
+                          ? 'bg-zinc-900 text-white shadow-xs'
+                          : 'text-zinc-600 hover:text-zinc-900'
+                      }`}
+                    >
+                      {score}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="grid grid-cols-5 gap-1.5 bg-zinc-200/50 p-1 rounded-xl">
-                {[1, 2, 3, 4, 5].map((val) => (
-                  <button
-                    type="button"
-                    key={val}
-                    onClick={() => setCleanScore(val)}
-                    className={`py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                      cleanScore === val
-                        ? 'bg-zinc-900 text-white shadow-xs'
-                        : 'text-zinc-600 hover:text-zinc-900'
-                    }`}
-                  >
-                    {val}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between items-center mb-1.5 text-xs">
-                <span className="font-medium text-zinc-700">Olor percibido</span>
-                <span className="text-zinc-500 font-semibold">{smellScore}/5</span>
-              </div>
-              <div className="grid grid-cols-5 gap-1.5 bg-zinc-200/50 p-1 rounded-xl">
-                {[1, 2, 3, 4, 5].map((val) => (
-                  <button
-                    type="button"
-                    key={val}
-                    onClick={() => setSmellScore(val)}
-                    className={`py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                      smellScore === val
-                        ? 'bg-zinc-900 text-white shadow-xs'
-                        : 'text-zinc-600 hover:text-zinc-900'
-                    }`}
-                  >
-                    {val}
-                  </button>
-                ))}
-              </div>
-            </div>
+            ))}
           </div>
 
           {/* Toggle buttons for features */}
@@ -170,48 +146,15 @@ const ReviewForm: React.FC<ReviewModalProps> = ({
               Servicios observados
             </span>
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <ToggleChip
-                label="Papel higiénico"
-                checked={hasPaper}
-                onChange={() => setHasPaper(!hasPaper)}
-                icon={<Layers className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Accesible"
-                checked={isAccessible}
-                onChange={() => setIsAccessible(!isAccessible)}
-                icon={<Accessibility className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Espejo"
-                checked={hasMirror}
-                onChange={() => setHasMirror(!hasMirror)}
-                icon={<Eye className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Secador"
-                checked={hasDryer}
-                onChange={() => setHasDryer(!hasDryer)}
-                icon={<Wind className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Cambiador"
-                checked={hasDiaperTable}
-                onChange={() => setHasDiaperTable(!hasDiaperTable)}
-                icon={<Baby className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Bancos"
-                checked={hasBenches}
-                onChange={() => setHasBenches(!hasBenches)}
-                icon={<Armchair className="w-3.5 h-3.5" />}
-              />
-              <ToggleChip
-                label="Duchas"
-                checked={hasShowers}
-                onChange={() => setHasShowers(!hasShowers)}
-                icon={<Droplets className="w-3.5 h-3.5" />}
-              />
+              {features.map(({ field, label, Icon }) => (
+                <ToggleChip
+                  key={field}
+                  label={label}
+                  checked={draft[field]}
+                  onChange={() => setDraft((current) => ({ ...current, [field]: !current[field] }))}
+                  icon={<Icon className="w-3.5 h-3.5" />}
+                />
+              ))}
             </div>
           </div>
 

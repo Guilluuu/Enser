@@ -9,6 +9,7 @@ import gal.usc.etse.es.shitRun.model.entity.ToiletImage;
 import gal.usc.etse.es.shitRun.model.entity.User;
 import gal.usc.etse.es.shitRun.repository.*;
 import gal.usc.etse.es.shitRun.service.*;
+import gal.usc.etse.es.shitRun.service.GamificationService.Contribution;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -56,6 +57,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -119,7 +121,7 @@ class GamificationTransactionTest {
 
     @Test
     void rewardFailureRollsBackReviewStatsPointsLevelAndAchievement() {
-        var failure = failAfterCheckingAchievements(55, 1);
+        var failure = failAfterReward(55, 1);
         assertSame(failure, assertThrows(IllegalStateException.class,
                 () -> reviewService.create(toiletId, reviewInput(), userId)));
 
@@ -133,7 +135,7 @@ class GamificationTransactionTest {
     @Test
     void rewardFailureRollsBackImageAndPointsAndRemovesFile() throws Exception {
         long filesBefore = uploadedFileCount();
-        var failure = failAfterCheckingAchievements(50, 0);
+        var failure = failAfterReward(50, 0);
         assertSame(failure, assertThrows(IllegalStateException.class,
                 () -> imageService.upload(toiletId, userId, imageFile())));
 
@@ -275,13 +277,13 @@ class GamificationTransactionTest {
         return new MockMultipartFile("file", "test.png", "image/png", bytes.toByteArray());
     }
 
-    private IllegalStateException failAfterCheckingAchievements(int points, int achievementCount) {
+    private IllegalStateException failAfterReward(int points, int achievementCount) {
         var failure = new IllegalStateException("reward failure");
         doAnswer(invocation -> {
             invocation.callRealMethod();
             assertRewardState(points, 1, achievementCount);
             throw failure;
-        }).when(gamification).checkAchievements(userId);
+        }).when(gamification).rewardContribution(eq(userId), any(Contribution.class));
         return failure;
     }
 

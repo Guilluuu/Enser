@@ -26,6 +26,13 @@ export interface NearestToilet {
   distanceMeters: number;
 }
 
+export interface MapBounds {
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+}
+
 export interface Review {
   id: string;
   userId: string;
@@ -64,16 +71,6 @@ export interface Achievement {
 export interface UserAchievement {
   achievement: Achievement;
   unlockedAt: string;
-}
-
-export interface PageResponse<T> {
-  content: T[];
-  totalPages: number;
-  totalElements: number;
-  size: number;
-  number: number;
-  last: boolean;
-  first: boolean;
 }
 
 export interface CursorPageResponse<T> {

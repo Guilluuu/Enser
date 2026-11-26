@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   MapContainer,
   TileLayer,
@@ -7,67 +7,45 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 import L from 'leaflet';
-import { Toilet } from '../../types';
+import type { MapBounds, Toilet } from '../../types';
 import { createToiletMarkerIcon } from '../../lib/markers';
 import { Crosshair, Plus } from 'lucide-react';
 
-interface MapViewProps {
-  toilets: Toilet[];
-  selectedToiletId: string | null;
-  nearestToilet: Toilet | null;
-  onSelectToilet: (toilet: Toilet) => void;
-  onBoundsChange: (bounds: {
-    minLat: number;
-    maxLat: number;
-    minLng: number;
-    maxLng: number;
-  }) => void;
-  onMapClick?: (lat: number, lng: number) => void;
-  isAddingToilet?: boolean;
+interface MapInteractionProps {
+  onBoundsChange: (bounds: MapBounds) => void;
+  onMapClick: (lat: number, lng: number) => void;
+  isAddingToilet: boolean;
 }
 
-// Subcomponent to watch map movements and trigger refetch
+interface MapViewProps extends MapInteractionProps {
+  toilets: Toilet[];
+  nearestToilet: Toilet | null;
+  onSelectToilet: (toilet: Toilet) => void;
+}
+
 function MapEventsWatcher({
   onBoundsChange,
   onMapClick,
   isAddingToilet,
-}: {
-  onBoundsChange: (bounds: {
-    minLat: number;
-    maxLat: number;
-    minLng: number;
-    maxLng: number;
-  }) => void;
-  onMapClick?: (lat: number, lng: number) => void;
-  isAddingToilet?: boolean;
-}) {
-  const map = useMapEvents({
-    moveend: () => {
-      const b = map.getBounds();
-      onBoundsChange({
-        minLat: b.getSouth(),
-        maxLat: b.getNorth(),
-        minLng: b.getWest(),
-        maxLng: b.getEast(),
-      });
-    },
-    click: (e) => {
-      if (isAddingToilet && onMapClick) {
-        onMapClick(e.latlng.lat, e.latlng.lng);
-      }
-    },
-  });
-
-  // Initial bounds reporting on map load
-  useEffect(() => {
-    const b = map.getBounds();
+}: MapInteractionProps) {
+  const map = useMap();
+  const reportBounds = useCallback(() => {
+    const bounds = map.getBounds();
     onBoundsChange({
-      minLat: b.getSouth(),
-      maxLat: b.getNorth(),
-      minLng: b.getWest(),
-      maxLng: b.getEast(),
+      minLat: bounds.getSouth(),
+      maxLat: bounds.getNorth(),
+      minLng: bounds.getWest(),
+      maxLng: bounds.getEast(),
     });
   }, [map, onBoundsChange]);
+
+  useMapEvents({
+    moveend: reportBounds,
+    click: ({ latlng }) => {
+      if (isAddingToilet) onMapClick(latlng.lat, latlng.lng);
+    },
+  });
+  useEffect(reportBounds, [reportBounds]);
 
   return null;
 }

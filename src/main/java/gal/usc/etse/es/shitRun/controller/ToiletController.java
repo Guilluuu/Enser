@@ -1,6 +1,7 @@
 package gal.usc.etse.es.shitRun.controller;
 
 import com.fasterxml.jackson.annotation.JsonView;
+import gal.usc.etse.es.shitRun.model.dto.CreateToiletRequest;
 import gal.usc.etse.es.shitRun.model.dto.NearestToiletDto;
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
 import gal.usc.etse.es.shitRun.model.dto.ReviewCursorPage;
@@ -102,9 +103,9 @@ public class ToiletController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('toilet:create')")
     @Operation(summary = "Create toilet", description = "Register a new public toilet")
-    public ResponseEntity<ToiletDto> create(@RequestBody @Valid ToiletDto dto, Authentication authentication) {
+    public ResponseEntity<ToiletDto> create(@RequestBody @Valid CreateToiletRequest request, Authentication authentication) {
         User user = userService.loadUserByUsername(authentication.getName());
-        ToiletDto created = toiletService.create(dto, user.getUuid());
+        ToiletDto created = toiletService.create(request, user.getUuid());
 
         return ResponseEntity
                 .created(MvcUriComponentsBuilder.fromMethodName(ToiletController.class, "getById", created.id()).build().toUri())

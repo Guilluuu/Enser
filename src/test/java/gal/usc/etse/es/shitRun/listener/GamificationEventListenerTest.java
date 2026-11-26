@@ -3,6 +3,7 @@ package gal.usc.etse.es.shitRun.listener;
 import gal.usc.etse.es.shitRun.event.ReviewCreatedEvent;
 import gal.usc.etse.es.shitRun.event.ToiletImageUploadedEvent;
 import gal.usc.etse.es.shitRun.service.GamificationService;
+import gal.usc.etse.es.shitRun.service.GamificationService.Contribution;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
@@ -16,24 +17,22 @@ class GamificationEventListenerTest {
 
     @Test
     void rewardsReviewAndChecksAchievements() {
-        publishAndVerify(new ReviewCreatedEvent(UUID.randomUUID(), userId), "REVIEW");
+        publishAndVerify(new ReviewCreatedEvent(UUID.randomUUID(), userId), Contribution.REVIEW);
     }
 
     @Test
     void rewardsImageAndChecksAchievements() {
-        publishAndVerify(new ToiletImageUploadedEvent(UUID.randomUUID(), userId), "IMAGE");
+        publishAndVerify(new ToiletImageUploadedEvent(UUID.randomUUID(), userId), Contribution.IMAGE);
     }
 
-    private void publishAndVerify(Object event, String action) {
+    private void publishAndVerify(Object event, Contribution contribution) {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.registerBean(GamificationEventListener.class, () -> new GamificationEventListener(gamification));
             context.refresh();
 
             context.publishEvent(event);
 
-            var order = inOrder(gamification);
-            order.verify(gamification).awardPoints(userId, action);
-            order.verify(gamification).checkAchievements(userId);
+            verify(gamification).rewardContribution(userId, contribution);
             verifyNoMoreInteractions(gamification);
         }
     }

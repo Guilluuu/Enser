@@ -9,7 +9,7 @@ import { AddToiletModal } from '../components/toilet/AddToiletModal';
 import { toiletsApi, reviewsApi, imagesApi, authApi } from '../api/endpoints';
 import { useAuthStore } from '../store/authStore';
 import { isAxiosError } from 'axios';
-import { Toilet, Review, CreateReviewRequest } from '../types';
+import type { Toilet, Review, CreateReviewRequest, MapBounds } from '../types';
 import { Plus, User as UserIcon, Crown, Check, CircleAlert, LoaderCircle } from 'lucide-react';
 
 interface MapPageProps {
@@ -30,12 +30,7 @@ export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleErro
   const { user, isAuthenticated } = useAuthStore();
 
   // Bounding box state for fetching toilets currently in view
-  const [bounds, setBounds] = useState<{
-    minLat: number;
-    maxLat: number;
-    minLng: number;
-    maxLng: number;
-  }>({
+  const [bounds, setBounds] = useState<MapBounds>({
     minLat: 42.85,
     maxLat: 42.90,
     minLng: -8.57,
@@ -271,11 +266,9 @@ export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleErro
     },
   });
 
-  const handleMapClick = (lat: number, lng: number) => {
-    if (isAddingToilet) {
-      setPendingCoords({ lat, lng });
-      setIsAddingToilet(false);
-    }
+  const startToiletAt = (lat: number, lng: number) => {
+    setPendingCoords({ lat, lng });
+    setIsAddingToilet(false);
   };
 
   return (
@@ -283,11 +276,10 @@ export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleErro
       {/* MAP BACKGROUND */}
       <MapView
         toilets={toilets}
-        selectedToiletId={selectedToilet?.id || null}
         nearestToilet={nearestToilet}
         onSelectToilet={selectToilet}
         onBoundsChange={setBounds}
-        onMapClick={handleMapClick}
+        onMapClick={startToiletAt}
         isAddingToilet={isAddingToilet}
       />
 
@@ -411,9 +403,8 @@ export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleErro
       {/* REVIEW MODAL */}
       {reviewEditor && selectedToilet?.id === reviewEditor.toiletId && user?.uuid === reviewEditor.userId && (
         <ReviewModal
-          toiletId={reviewEditor.toiletId}
+          key={`${reviewEditor.toiletId}:${reviewEditor.review?.id ?? 'new'}`}
           initialReview={reviewEditor.review}
-          isOpen={true}
           onClose={() => setReviewEditor(null)}
           onSubmit={(data) => {
             if (reviewEditor.review) {

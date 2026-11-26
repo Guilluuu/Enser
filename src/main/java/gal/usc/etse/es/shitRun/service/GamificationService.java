@@ -20,6 +20,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class GamificationService {
+    public enum Contribution { REVIEW, IMAGE }
+
     private final UserRepository userRepository;
     private final ReviewRepository reviewRepository;
     private final ToiletImageRepository imageRepository;
@@ -36,20 +38,20 @@ public class GamificationService {
     private List<Integer> levelThresholds;
 
     @Transactional
-    public void awardPoints(UUID userId, String action) {
+    public void rewardContribution(UUID userId, Contribution contribution) {
         User user = userRepository.findByUuidForUpdate(userId).orElseThrow();
-        int pointsToAdd = switch (action) {
-            case "REVIEW" -> pointsPerReview;
-            case "IMAGE" -> pointsPerImage;
-            default -> 0;
+        int pointsToAdd = switch (contribution) {
+            case REVIEW -> pointsPerReview;
+            case IMAGE -> pointsPerImage;
         };
 
         user.setPoints(user.getPoints() + pointsToAdd);
         user.setLevel(calculateLevel(user.getPoints()));
         userRepository.save(user);
+        checkAchievements(user);
     }
 
-    public int calculateLevel(int points) {
+    private int calculateLevel(int points) {
         int level = 0;
         for (int i = 0; i < levelThresholds.size(); i++) {
             if (points >= levelThresholds.get(i)) {
@@ -59,21 +61,20 @@ public class GamificationService {
         return level;
     }
 
-    @Transactional
-    public void checkAchievements(UUID userId) {
-        userRepository.findByUuidForUpdate(userId).orElseThrow();
+    private void checkAchievements(User user) {
+        UUID userId = user.getUuid();
         long reviewCount = reviewRepository.countByUserUuid(userId);
         long imageCount = imageRepository.countByUserUuid(userId);
         long distinctCities = reviewRepository.countDistinctCitiesReviewedByUser(userId);
 
-        tryUnlock(userId, "FIRST_REVIEW", reviewCount >= 1);
-        tryUnlock(userId, "REVIEWER_10", reviewCount >= 10);
-        tryUnlock(userId, "REVIEWER_50", reviewCount >= 50);
-        tryUnlock(userId, "PHOTOGRAPHER_5", imageCount >= 5);
-        tryUnlock(userId, "EXPLORER_5", distinctCities >= 5);
+        tryUnlock(user, "FIRST_REVIEW", reviewCount >= 1);
+        tryUnlock(user, "REVIEWER_10", reviewCount >= 10);
+        tryUnlock(user, "REVIEWER_50", reviewCount >= 50);
+        tryUnlock(user, "PHOTOGRAPHER_5", imageCount >= 5);
+        tryUnlock(user, "EXPLORER_5", distinctCities >= 5);
     }
 
-    private void tryUnlock(UUID userId, String achievementName, boolean condition) {
+    private void tryUnlock(User user, String achievementName, boolean condition) {
         if (!condition) {
             return;
         }
@@ -83,16 +84,15 @@ public class GamificationService {
             return;
         }
 
-        if (userAchievementRepository.existsByUserUuidAndAchievementId(userId, achievement.getId())) {
+        if (userAchievementRepository.existsByUserUuidAndAchievementId(user.getUuid(), achievement.getId())) {
             return;
         }
 
-        User user = userRepository.findByUuidForUpdate(userId).orElseThrow();
-        UserAchievement ua = new UserAchievement()
+        UserAchievement unlocked = new UserAchievement()
                 .setUser(user)
                 .setAchievement(achievement)
                 .setUnlockedAt(LocalDateTime.now());
 
-        userAchievementRepository.save(ua);
+        userAchievementRepository.save(unlocked);
     }
 }

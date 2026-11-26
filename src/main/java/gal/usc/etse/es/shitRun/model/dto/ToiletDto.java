@@ -1,7 +1,6 @@
 package gal.usc.etse.es.shitRun.model.dto;
 
 import com.fasterxml.jackson.annotation.JsonView;
-import jakarta.validation.constraints.*;
 import gal.usc.etse.es.shitRun.model.entity.Toilet;
 
 import java.math.BigDecimal;
@@ -12,11 +11,11 @@ public record ToiletDto(
         @JsonView(Views.Summary.class)
         UUID id,
         @JsonView(Views.Summary.class)
-        @NotNull @DecimalMin("-90") @DecimalMax("90") BigDecimal latitude,
+        BigDecimal latitude,
         @JsonView(Views.Summary.class)
-        @NotNull @DecimalMin("-180") @DecimalMax("180") BigDecimal longitude,
+        BigDecimal longitude,
         @JsonView(Views.Summary.class)
-        @NotBlank @Size(max = 255) String city,
+        String city,
         @JsonView(Views.Summary.class)
         String tier,
         @JsonView(Views.Summary.class)

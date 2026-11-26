@@ -125,6 +125,28 @@ class PublicReadSecurityTest {
         mvc.perform(get(route, ID)).andExpect(status().isUnauthorized());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"latitude\":42,\"longitude\":-8,\"city\":\"Santiago\"}",
+            "{\"latitude\":42,\"longitude\":-8,\"city\":\"Santiago\",\"hasGoldenCrown\":true,\"tier\":\"DIAMOND\"}"
+    })
+    void creatingAToiletAcceptsOnlyTheLocationAsInput(String body) throws Exception {
+        var users = context.getBean(UserService.class);
+        var toilets = context.getBean(ToiletService.class);
+        var location = new CreateToiletRequest(BigDecimal.valueOf(42), BigDecimal.valueOf(-8), "Santiago");
+        var created = ToiletDto.from(new Toilet().setId(ID).setLatitude(location.latitude())
+                .setLongitude(location.longitude()).setCity(location.city()).setTier("BRONZE"));
+        when(users.loadUserByUsername("creator")).thenReturn(new gal.usc.etse.es.shitRun.model.entity.User().setUuid(ID));
+        when(toilets.create(location, ID)).thenReturn(created);
+
+        mvc.perform(post("/toilets").with(user("creator").authorities(new SimpleGrantedAuthority("toilet:create")))
+                        .contentType("application/json").content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.tier").value("BRONZE"))
+                .andExpect(jsonPath("$.hasGoldenCrown").value(false));
+        verify(toilets).create(location, ID);
+    }
+
     @Test void writesRemainProtectedByAuthenticationAndPermissions() throws Exception {
         var requests = List.of(
                 post("/toilets").contentType("application/json").content("{\"latitude\":42,\"longitude\":-8,\"city\":\"Santiago\",\"hasGoldenCrown\":false}"),

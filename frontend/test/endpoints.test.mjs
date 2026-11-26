@@ -16,6 +16,18 @@ const original = {
   ...form, id: 'review-1', userId: 'user-1', toiletId: 'toilet-1', username: 'owner', createdAt: '2026-01-01',
 };
 
+test('creating a toilet sends coordinates and city without server-managed fields', async () => {
+  const location = { latitude: 42.88, longitude: -8.54, city: 'Santiago de Compostela' };
+  const result = { ...location, id: 'new-toilet', tier: 'BRONZE' };
+  api.defaults.adapter = async (config) => {
+    assert.equal(config.method, 'post');
+    assert.equal(config.url, '/toilets');
+    assert.deepEqual(JSON.parse(config.data), location);
+    return response(config, result);
+  };
+  assert.deepEqual(await toiletsApi.createToilet({ ...location, tier: 'DIAMOND' }), result);
+});
+
 test('monthly toilet sends the required city, including spaces and accents', async () => {
   api.defaults.adapter = async (config) => {
     assert.equal(config.method, 'get');

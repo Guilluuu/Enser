@@ -1,6 +1,7 @@
 package gal.usc.etse.es.shitRun.service;
 
 import gal.usc.etse.es.shitRun.exception.ToiletNotFoundException;
+import gal.usc.etse.es.shitRun.model.dto.CreateToiletRequest;
 import gal.usc.etse.es.shitRun.model.dto.NearestToiletDto;
 import gal.usc.etse.es.shitRun.model.dto.ToiletDto;
 import gal.usc.etse.es.shitRun.model.entity.Toilet;
@@ -65,13 +66,13 @@ public class ToiletService {
                 .toList();
     }
 
-    public ToiletDto create(ToiletDto dto, UUID creatorId) {
+    public ToiletDto create(CreateToiletRequest request, UUID creatorId) {
         User creator = creatorId != null ? userRepository.findById(creatorId).orElse(null) : null;
 
         Toilet toilet = new Toilet()
-                .setLatitude(dto.latitude())
-                .setLongitude(dto.longitude())
-                .setCity(dto.city())
+                .setLatitude(request.latitude())
+                .setLongitude(request.longitude())
+                .setCity(request.city())
                 .setTier("BRONZE")
                 .setAverageStars(0.0f)
                 .setCreator(creator)

@@ -6,8 +6,8 @@ import type {
   ToiletImage,
   Achievement,
   User,
-  PageResponse,
   CursorPageResponse,
+  MapBounds,
   CreateToiletRequest,
   CreateReviewRequest,
 } from '../types/index.ts';
@@ -33,12 +33,7 @@ export const authApi = {
 };
 
 export const toiletsApi = {
-  getMapToilets: async (bounds: {
-    minLat: number;
-    maxLat: number;
-    minLng: number;
-    maxLng: number;
-  }): Promise<Toilet[]> => {
+  getMapToilets: async (bounds: MapBounds): Promise<Toilet[]> => {
     const res = await api.get('/toilets/map', { params: bounds });
     return res.data;
   },
@@ -53,18 +48,8 @@ export const toiletsApi = {
     });
     return res.status === 204 ? null : res.data;
   },
-  createToilet: async (data: CreateToiletRequest): Promise<Toilet> => {
-    const res = await api.post('/toilets', {
-      latitude: data.latitude,
-      longitude: data.longitude,
-      city: data.city,
-      id: null,
-      tier: null,
-      averageStars: null,
-      creatorId: null,
-      hasGoldenCrown: false,
-      createdAt: null,
-    });
+  createToilet: async ({ latitude, longitude, city }: CreateToiletRequest): Promise<Toilet> => {
+    const res = await api.post('/toilets', { latitude, longitude, city });
     return res.data;
   },
   getToiletOfMonth: async (city: string): Promise<Toilet | null> => {
@@ -80,10 +65,6 @@ export const toiletsApi = {
 export const reviewsApi = {
   getReviewsByCursor: async (toiletId: string, cursor: string | null, signal?: AbortSignal): Promise<CursorPageResponse<Review>> => {
     const res = await api.get(`/toilets/${toiletId}/reviews/cursor`, { params: { cursor, size: 10 }, signal });
-    return res.data;
-  },
-  getReviews: async (toiletId: string, page = 0, size = 10): Promise<PageResponse<Review>> => {
-    const res = await api.get(`/toilets/${toiletId}/reviews`, { params: { page, size } });
     return res.data;
   },
   createReview: async (toiletId: string, data: CreateReviewRequest): Promise<Review> => {
