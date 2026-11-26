@@ -2,7 +2,8 @@ import axios from 'axios';
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '../store/authStore.ts';
 
-export const api = axios.create({ baseURL: '/api', withCredentials: true });
+export const apiBasePath = import.meta.env?.MODE === 'embedded' ? '' : '/api';
+export const api = axios.create({ baseURL: apiBasePath, withCredentials: true });
 
 api.interceptors.request.use((config) => {
   const token = useAuthStore.getState().token;
@@ -15,7 +16,7 @@ let refreshRequest: Promise<AxiosResponse> | null = null;
 // Share one cookie-only refresh across concurrent failures and initial session recovery.
 export function refreshSession(): Promise<AxiosResponse> {
   if (!refreshRequest) {
-    refreshRequest = axios.post('/api/auth/refresh', {}, { withCredentials: true })
+    refreshRequest = axios.post(`${apiBasePath}/auth/refresh`, {}, { withCredentials: true })
       .then((response) => {
         const header = response.headers['authorization'];
         if (typeof header !== 'string' || !header.startsWith('Bearer ')) {

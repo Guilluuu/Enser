@@ -26,6 +26,6 @@ printf '%s\n' \
     'ENSER_GOOGLE_ENABLED=true' \
     "ENSER_GOOGLE_CLIENT_ID=$client_id" \
     "ENSER_GOOGLE_CLIENT_SECRET=$client_secret" \
-    'ENSER_GOOGLE_REDIRECT_URI=https://localhost:5173/api/auth/oauth2/callback/google' > .env
+    'ENSER_GOOGLE_REDIRECT_URI=http://localhost:18080/auth/oauth2/callback/google' > .env
 
 printf 'Archivo .env creado. Arranca Spring Boot con ./gradlew bootRun.\n'

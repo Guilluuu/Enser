@@ -11,6 +11,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -28,10 +29,15 @@ public class SecurityConfiguration {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
-            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors, Environment environment) {
+        if (environment.getProperty("auth.local-http", Boolean.class, false)
+                && !"127.0.0.1".equals(environment.getProperty("server.address"))) {
+            throw new IllegalStateException("Local HTTP authentication requires server.address=127.0.0.1");
+        }
         return http.authorizeHttpRequests(authorize ->
                         authorize.requestMatchers("/auth/**").permitAll()
                                 .requestMatchers("/docs/**").permitAll()
+                                .requestMatchers("/", "/index.html", "/assets/**", "/favicon.svg").permitAll()
                                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/images/**", "/reviews/*").permitAll()
                                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/toilets/**").permitAll()
                                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/achievements").permitAll()

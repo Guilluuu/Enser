@@ -28,10 +28,12 @@ import java.time.Duration;
 @RequestMapping("auth")
 @RequiredArgsConstructor
 public class AuthenticationController {
-    private static final String REFRESH_TOKEN_COOKIE_NAME = "__Secure-RefreshToken";
+    private static final String REFRESH_COOKIE_NAME = "#{${auth.local-http:false} ? 'EnserLocalRefreshToken' : '__Secure-RefreshToken'}";
     private final AuthenticationService authentication;
     private final UserService users;
-    @Value("${auth.cookie.secure:true}")
+    @Value(REFRESH_COOKIE_NAME)
+    private String refreshCookieName = "__Secure-RefreshToken";
+    @Value("#{${auth.cookie.secure:true} && !${auth.local-http:false}}")
     private boolean secureCookie = true;
     @Value("${auth.cookie.path:/}")
     private String cookiePath = "/";
@@ -76,7 +78,7 @@ public class AuthenticationController {
     @SecurityRequirement(name = "refresh")
     @PostMapping("refresh")
     @PreAuthorize("permitAll()")
-    public ResponseEntity<Void> refresh(@CookieValue(name = REFRESH_TOKEN_COOKIE_NAME) String refreshToken) {
+    public ResponseEntity<Void> refresh(@CookieValue(name = REFRESH_COOKIE_NAME) String refreshToken) {
         return authenticated(authentication.login(refreshToken));
     }
 
@@ -90,8 +92,12 @@ public class AuthenticationController {
     }
 
     ResponseCookie refreshCookie(String value, Duration age) {
-        return ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, value).secure(secureCookie).httpOnly(true)
-                .sameSite("Strict").path(cookiePath).maxAge(age).build();
+        return refreshCookie(value, age, cookiePath);
+    }
+
+    private ResponseCookie refreshCookie(String value, Duration age, String path) {
+        return ResponseCookie.from(refreshCookieName, value).secure(secureCookie).httpOnly(true)
+                .sameSite("Strict").path(path).maxAge(age).build();
     }
 
     @PostMapping("logout")
@@ -102,10 +108,8 @@ public class AuthenticationController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .header(HttpHeaders.SET_COOKIE, refreshCookie("", Duration.ZERO).toString(),
-                        ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, "").secure(secureCookie).httpOnly(true)
-                                .sameSite("Strict").path("/auth/refresh").maxAge(Duration.ZERO).build().toString(),
-                        ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, "").secure(secureCookie).httpOnly(true)
-                                .sameSite("Strict").path("/api/auth/refresh").maxAge(Duration.ZERO).build().toString())
+                        refreshCookie("", Duration.ZERO, "/auth/refresh").toString(),
+                        refreshCookie("", Duration.ZERO, "/api/auth/refresh").toString())
                 .build();
     }
 }

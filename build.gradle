@@ -57,3 +57,32 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+def frontendDir = layout.projectDirectory.dir('frontend')
+def frontendResources = layout.buildDirectory.dir('embedded-frontend')
+def npmCommand = org.gradle.internal.os.OperatingSystem.current().isWindows() ? 'npm.cmd' : 'npm'
+
+def installFrontend = tasks.register('installFrontend', Exec) {
+    workingDir frontendDir
+    commandLine npmCommand, 'ci'
+    inputs.files(frontendDir.file('package.json'), frontendDir.file('package-lock.json'))
+    outputs.dir(frontendDir.dir('node_modules'))
+}
+
+def buildFrontend = tasks.register('buildFrontend', Exec) {
+    dependsOn installFrontend
+    workingDir frontendDir
+    inputs.files(fileTree(frontendDir) {
+        include 'src/**', 'public/**', '*.html', '*.json', 'vite.config.ts'
+    })
+    outputs.dir(frontendResources)
+    commandLine npmCommand, 'run', 'build', '--', '--mode', 'embedded',
+            '--outDir', frontendResources.get().dir('static').asFile, '--emptyOutDir'
+}
+
+tasks.named('bootRun') {
+    dependsOn buildFrontend
+    classpath += files(frontendResources)
+    systemProperty 'server.address', '127.0.0.1'
+    systemProperty 'auth.local-http', 'true'
+}

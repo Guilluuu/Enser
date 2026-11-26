@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Lock, Mail, User as UserIcon, ArrowRight, ShieldCheck } from 'lucide-react';
 import { isAxiosError } from 'axios';
-import { api } from '../../api/axios';
+import { api, apiBasePath } from '../../api/axios';
 import { authApi } from '../../api/endpoints';
 import { useAuthStore } from '../../store/authStore';
 
@@ -163,7 +163,7 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({ isOpen, onClose, onSuccess
         </form>
 
         {googleEnabled && (
-          <a href="/api/auth/oauth2/authorization/google"
+          <a href={`${apiBasePath}/auth/oauth2/authorization/google`}
             className="mt-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-center text-xs font-medium text-zinc-900 hover:bg-zinc-50">
             Continuar con Google
           </a>

@@ -27,15 +27,20 @@ import java.net.URI;
 @EnableRedisHttpSession(maxInactiveIntervalInSeconds = 600, redisNamespace = "enser:google")
 @ConditionalOnProperty(name = "auth.google.enabled", havingValue = "true")
 public class GoogleSecurityConfiguration {
+    private static final String CALLBACK_PATH = "/auth/oauth2/callback/google";
+    private static final URI LOCAL_CALLBACK = URI.create("http://localhost:18080" + CALLBACK_PATH);
+
     @Bean
     InMemoryClientRegistrationRepository googleClients(
             @Value("${auth.google.client-id}") String id,
             @Value("${auth.google.client-secret}") String secret,
-            @Value("${auth.google.redirect-uri}") URI callback) {
-        if (id.isBlank() || secret.isBlank() || !"https".equals(callback.getScheme())
-                || callback.getHost() == null || callback.getUserInfo() != null
-                || callback.getQuery() != null || callback.getFragment() != null
-                || !"/api/auth/oauth2/callback/google".equals(callback.getPath())) {
+            @Value("${auth.google.redirect-uri}") URI callback,
+            @Value("${auth.local-http:false}") boolean localHttp) {
+        boolean validCallback = localHttp ? LOCAL_CALLBACK.equals(callback)
+                : "https".equals(callback.getScheme()) && callback.getHost() != null
+                && callback.getUserInfo() == null && callback.getQuery() == null && callback.getFragment() == null
+                && (CALLBACK_PATH.equals(callback.getPath()) || ("/api" + CALLBACK_PATH).equals(callback.getPath()));
+        if (id.isBlank() || secret.isBlank() || !validCallback) {
             throw new IllegalArgumentException("Invalid Google OAuth client configuration");
         }
         return new InMemoryClientRegistrationRepository(CommonOAuth2Provider.GOOGLE.getBuilder("google")
@@ -44,11 +49,13 @@ public class GoogleSecurityConfiguration {
     }
 
     @Bean
-    DefaultCookieSerializer googleSessionCookie() {
+    DefaultCookieSerializer googleSessionCookie(InMemoryClientRegistrationRepository clients) {
+        var callback = URI.create(clients.findByRegistrationId("google").getRedirectUri());
+        boolean secure = "https".equals(callback.getScheme());
         var cookie = new DefaultCookieSerializer();
-        cookie.setCookieName("__Secure-EnserGoogle");
-        cookie.setCookiePath("/api/auth/oauth2");
-        cookie.setUseSecureCookie(true);
+        cookie.setCookieName(secure ? "__Secure-EnserGoogle" : "EnserLocalGoogle");
+        cookie.setCookiePath(callback.getPath().startsWith("/api/") ? "/api/auth/oauth2" : "/auth/oauth2");
+        cookie.setUseSecureCookie(secure);
         cookie.setUseHttpOnlyCookie(true);
         cookie.setSameSite("Lax");
         return cookie;
