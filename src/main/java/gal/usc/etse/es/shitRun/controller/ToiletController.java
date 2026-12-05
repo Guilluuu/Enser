@@ -1,5 +1,9 @@
 package gal.usc.etse.es.shitRun.controller;
 
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.fasterxml.jackson.annotation.JsonView;
 import gal.usc.etse.es.shitRun.model.dto.CreateToiletRequest;
 import gal.usc.etse.es.shitRun.model.dto.NearestToiletDto;
@@ -26,6 +30,7 @@ import org.jspecify.annotations.NullMarked;
 import org.springframework.data.domain.Page;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -48,6 +53,9 @@ public class ToiletController {
     private final ToiletImageService imageService;
     private final UserService userService;
 
+    @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "Invalid page, size or sort field",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(ToiletDto.Views.Summary.class)
     @PreAuthorize("permitAll()")
@@ -68,6 +76,9 @@ public class ToiletController {
         );
     }
 
+    @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "Missing or invalid bounds",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping(path = "map", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("permitAll()")
     @Operation(summary = "Find toilets in map bounding box", description = "Retrieve all toilets within geographic coordinates bounding box")
@@ -80,6 +91,12 @@ public class ToiletController {
         return ResponseEntity.ok(toiletService.getInBoundingBox(minLat, maxLat, minLng, maxLng));
     }
 
+    @ApiResponse(responseCode = "400", description = "Missing or invalid coordinates",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "200", description = "Nearest toilet with distance in metres", useReturnTypeSchema = true,
+            headers = {@Header(name = "Cache-Control", description = "no-store", schema = @Schema(type = "string"))})
+    @ApiResponse(responseCode = "204", description = "Empty catalogue", content = @Content,
+            headers = {@Header(name = "Cache-Control", description = "no-store", schema = @Schema(type = "string"))})
     @GetMapping(path = "nearest", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("permitAll()")
     @Operation(summary = "Find the nearest public toilet", description = "Search the full catalogue by great-circle distance")
@@ -92,6 +109,9 @@ public class ToiletController {
                 .orElseGet(() -> ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build());
     }
 
+    @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "404", description = "Unknown toilet",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping(path = "{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     @JsonView(ToiletDto.Views.Complete.class)
     @PreAuthorize("permitAll()")
@@ -100,6 +120,10 @@ public class ToiletController {
         return ResponseEntity.ok(toiletService.getById(id));
     }
 
+    @ApiResponse(responseCode = "400", description = "Invalid toilet coordinates or city",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "201", description = "Created", useReturnTypeSchema = true,
+            headers = {@Header(name = "Location", description = "URI of the created resource", schema = @Schema(type = "string"))})
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('toilet:create')")
     @Operation(summary = "Create toilet", description = "Register a new public toilet")
@@ -112,6 +136,8 @@ public class ToiletController {
                 .body(created);
     }
 
+    @ApiResponse(responseCode = "200", description = "Highest rated toilet", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "404", description = "No toilet for the requested city", content = @Content)
     @GetMapping(path = "month", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("permitAll()")
     @Operation(summary = "Get toilet of the month", description = "Retrieve the highest rated toilet (golden crown) for a given city")
@@ -121,6 +147,7 @@ public class ToiletController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    @ApiResponse(responseCode = "204", description = "Monthly distinction recalculated", content = @Content)
     @PostMapping(path = "month/recalculate")
     @PreAuthorize("hasAuthority('toilet:update')")
     @Operation(summary = "Recalculate toilet of the month", description = "Admin action to recalculate golden crown distinction for a city")
@@ -129,6 +156,9 @@ public class ToiletController {
         return ResponseEntity.noContent().build();
     }
 
+    @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "Invalid page or size",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping(path = "{id}/reviews", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("permitAll()")
     @Operation(summary = "Get toilet reviews", description = "Retrieve paginated list of reviews for a toilet")
@@ -142,6 +172,9 @@ public class ToiletController {
         );
     }
 
+    @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "Invalid cursor or page size",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping(path = "{id}/reviews/cursor", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("permitAll()")
     @Operation(summary = "Get toilet reviews by cursor", description = "Newest first (createdAt DESC, id DESC). Omit cursor for the first page; size must be 1–100 (default 10).")

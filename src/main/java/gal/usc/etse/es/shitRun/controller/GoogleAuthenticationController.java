@@ -1,10 +1,17 @@
 package gal.usc.etse.es.shitRun.controller;
 
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import gal.usc.etse.es.shitRun.model.entity.User;
 import gal.usc.etse.es.shitRun.ratelimit.RateLimited;
 import gal.usc.etse.es.shitRun.repository.UserRepository;
 import gal.usc.etse.es.shitRun.service.AuthenticationService;
 import gal.usc.etse.es.shitRun.service.GoogleAccounts;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -40,6 +47,8 @@ public class GoogleAuthenticationController {
     private final AuthenticationController localAuth;
 
     private record Pending(String subject, String email, Instant expiresAt) implements Serializable {}
+    record SignupState(String status, String csrfToken, String csrfHeader) {}
+    record SignupError(String code) {}
     public record Signup(@NotBlank @Size(max = 50) String username) {}
 
     public void googleSuccess(HttpServletRequest request, HttpServletResponse response, Authentication principal) {
@@ -78,8 +87,13 @@ public class GoogleAuthenticationController {
         finish(request, response, cancelled ? "cancelled" : "error");
     }
 
+    @Operation(summary = "Read pending signup and CSRF header name and token")
+    @ApiResponse(responseCode = "410", description = "Signup expired",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = SignupError.class)))
+    @ApiResponse(responseCode = "200", description = "Pending signup",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = SignupState.class)))
     @GetMapping
-    public ResponseEntity<?> signupState(HttpServletRequest request, CsrfToken csrf) {
+    public ResponseEntity<?> signupState(HttpServletRequest request, @Parameter(hidden = true) CsrfToken csrf) {
         if (pending(request) == null) {
             return problem(410, "expired");
         }
@@ -87,6 +101,16 @@ public class GoogleAuthenticationController {
                 .body(Map.of("status", "pending", "csrfToken", csrf.getToken(), "csrfHeader", csrf.getHeaderName()));
     }
 
+    @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true, description = "Token from GET signup, sent with the same Google session cookie")
+    @Operation(summary = "Complete pending signup using the session cookie and CSRF header")
+    @ApiResponse(responseCode = "204", description = "Signup completed", content = @Content,
+            headers = {@Header(name = "Set-Cookie", description = "HttpOnly refresh cookie", schema = @Schema(type = "string")),
+                    @Header(name = "Cache-Control", description = "no-store", schema = @Schema(type = "string"))})
+    @ApiResponse(responseCode = "403", description = "Invalid CSRF token", content = @Content)
+    @ApiResponse(responseCode = "410", description = "Signup expired",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = SignupError.class)))
+    @ApiResponse(responseCode = "409", description = "Email or username already registered",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = SignupError.class)))
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @RateLimited(perMinute = 10, perDay = 100, byIp = true)
     public ResponseEntity<?> signup(HttpServletRequest request, HttpServletResponse response,
@@ -121,6 +145,10 @@ public class GoogleAuthenticationController {
         return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
+    @Parameter(name = "X-CSRF-TOKEN", in = ParameterIn.HEADER, required = true, description = "Token from GET signup, sent with the same Google session cookie")
+    @Operation(summary = "Cancel pending signup using the session cookie and CSRF header")
+    @ApiResponse(responseCode = "204", description = "Signup cancelled", content = @Content)
+    @ApiResponse(responseCode = "403", description = "Invalid CSRF token", content = @Content)
     @DeleteMapping
     public ResponseEntity<Void> cancel(HttpServletRequest request) {
         clear(request);

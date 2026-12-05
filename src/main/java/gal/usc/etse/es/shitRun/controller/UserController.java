@@ -1,5 +1,7 @@
 package gal.usc.etse.es.shitRun.controller;
 
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Operation;
 import com.fasterxml.jackson.annotation.JsonView;
 import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
 import gal.usc.etse.es.shitRun.model.dto.User;
@@ -29,6 +31,8 @@ public class UserController {
     private final AchievementService achievementService;
     private final ReviewService reviewService;
 
+    @Operation(summary = "List users by API version")
+    @Parameter(name = "API-Version", in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER, description = "0 returns a list. 1 (default) returns a page. Also selectable with ?version= or media type parameter v.")
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE, version = "0")
     @PreAuthorize("hasRole('USER')")
     @JsonView(User.Views.Public.class)
@@ -36,6 +40,8 @@ public class UserController {
         return ResponseEntity.ok(users.get());
     }
 
+    @Operation(summary = "List users by API version")
+    @Parameter(name = "API-Version", in = io.swagger.v3.oas.annotations.enums.ParameterIn.HEADER, description = "0 returns a list. 1 (default) returns a page. Also selectable with ?version= or media type parameter v.")
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE, version = "1")
     @PreAuthorize("hasRole('USER')")
     @JsonView(User.Views.Public.class)
@@ -51,6 +57,7 @@ public class UserController {
         );
     }
 
+    @Operation(summary = "Read the current user")
     @GetMapping(path = "me", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("isAuthenticated()")
     @JsonView(User.Views.Public.class)
@@ -58,6 +65,7 @@ public class UserController {
         return ResponseEntity.ok(users.get(authentication.getName()));
     }
 
+    @Operation(summary = "Read a user by username")
     @GetMapping(path = "{username}", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('USER')")
     @JsonView(User.Views.Public.class)
@@ -65,12 +73,14 @@ public class UserController {
         return ResponseEntity.ok(users.get(username));
     }
 
+    @Operation(summary = "List achievements of a user")
     @GetMapping(path = "{uuid}/achievements", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('USER')")
     public ResponseEntity<List<UserAchievementDto>> getUserAchievements(@PathVariable UUID uuid) {
         return ResponseEntity.ok(achievementService.getByUser(uuid));
     }
 
+    @Operation(summary = "List reviews of a user")
     @GetMapping(path = "{uuid}/reviews", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('USER')")
     public ResponseEntity<List<ReviewDto>> getUserReviews(@PathVariable UUID uuid) {

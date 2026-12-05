@@ -1,5 +1,8 @@
 package gal.usc.etse.es.shitRun.controller;
 
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import gal.usc.etse.es.shitRun.model.dto.ToiletImageDto;
 import gal.usc.etse.es.shitRun.model.entity.User;
 import gal.usc.etse.es.shitRun.ratelimit.RateLimited;
@@ -13,6 +16,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -34,10 +38,15 @@ public class ToiletImageController {
     private final ToiletImageService imageService;
     private final UserService userService;
 
+    @ApiResponse(responseCode = "400", description = "Invalid image or unsupported format",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "404", description = "Unknown toilet",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "201", description = "Created", useReturnTypeSchema = true)
     @PostMapping(path = "toilets/{toiletId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('toilet_image:create')")
     @RateLimited(perMinute = 5, perDay = 50)
-    @Operation(summary = "Upload photo", description = "Upload a photo for a toilet, granting user gamification points")
+    @Operation(summary = "Upload photo", description = "Multipart field file: JPEG, PNG, GIF, WebP, BMP or AVIF, 1 byte to 10 MiB. Grants gamification points.")
     public ResponseEntity<ToiletImageDto> upload(
             @PathVariable UUID toiletId,
             @RequestParam("file") MultipartFile file,
@@ -49,6 +58,11 @@ public class ToiletImageController {
         return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
+    @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "404", description = "Image not found",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "400", description = "Invalid filename",
+            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping(path = "images/{filename}")
     @PreAuthorize("permitAll()")
     @Operation(summary = "Serve image", description = "Retrieve a photo from disk storage")
