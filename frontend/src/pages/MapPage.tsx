@@ -283,49 +283,62 @@ export const MapPage: React.FC<MapPageProps> = ({ googleError, dismissGoogleErro
         isAddingToilet={isAddingToilet}
       />
 
-      {/* TOP RIGHT PROFILE / LOGIN BUTTON (Apple style) */}
-      <div className="absolute top-4 right-4 z-20 pointer-events-auto">
-        {isAuthenticated && user ? (
-          <div className="bg-white/90 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 p-1.5 flex items-center">
-            <button
-              onClick={() => setIsProfileOpen(true)}
-              className="flex items-center gap-2 py-1 px-2.5 rounded-xl hover:bg-zinc-100 transition-colors cursor-pointer"
-            >
-              <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center">
-                {user.username.charAt(0).toUpperCase()}
-              </div>
-              <span className="text-xs font-semibold text-zinc-800">
-                Lvl {user.level}
-              </span>
-            </button>
-          </div>
-        ) : (
+      {/* TOP BAR OVERLAY (Toilet of the Month + Profile/Login) */}
+      <div className="absolute top-4 inset-x-4 z-20 pointer-events-none flex items-start justify-between gap-2.5 sm:gap-4">
+        {toiletOfTheMonth && (
           <button
-            onClick={() => setIsAuthOpen(true)}
-            className="flex items-center gap-2 py-2.5 px-4 bg-white/90 hover:bg-white active:scale-95 text-zinc-800 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 text-xs font-semibold transition-all cursor-pointer group"
-          >
-            <div className="w-6 h-6 rounded-full bg-zinc-100 group-hover:bg-blue-50 text-zinc-500 group-hover:text-[#007aff] flex items-center justify-center transition-colors">
-              <UserIcon className="w-3.5 h-3.5" />
-            </div>
-            <span>Entrar</span>
-          </button>
-        )}
-      </div>
-
-      {/* TOILET OF THE MONTH PILL (Apple style) */}
-      {toiletOfTheMonth && (
-        <div className="absolute top-4 left-4 z-20">
-          <button
+            type="button"
             onClick={() => selectToilet(toiletOfTheMonth)}
-            className="flex items-center gap-2 py-2 px-3.5 bg-white/90 hover:bg-white active:scale-95 text-zinc-900 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 text-xs font-semibold transition-all cursor-pointer group"
+            className="pointer-events-auto min-w-0 flex items-center gap-2 py-2 px-3 sm:px-3.5 bg-white/90 hover:bg-white active:scale-95 text-zinc-900 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 text-xs font-semibold transition-all cursor-pointer group text-left"
           >
-            <div className="w-5 h-5 rounded-full bg-amber-50 border border-amber-200/60 flex items-center justify-center text-amber-600">
+            <div className="w-5 h-5 shrink-0 rounded-full bg-amber-50 border border-amber-200/60 flex items-center justify-center text-amber-600">
               <Crown className="w-3 h-3 fill-amber-500 text-amber-500" />
             </div>
-            <span>Baño del Mes · {toiletOfTheMonth.city}</span>
+            <div className="min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-1.5 leading-tight">
+              <span className="whitespace-nowrap">Baño del Mes</span>
+              {toiletOfTheMonth.city && (
+                <>
+                  <span className="hidden sm:inline text-zinc-400" aria-hidden="true">·</span>
+                  <span className="text-[11px] sm:text-xs font-medium sm:font-semibold text-zinc-600 sm:text-zinc-900 break-words">
+                    {toiletOfTheMonth.city}
+                  </span>
+                </>
+              )}
+            </div>
           </button>
+        )}
+
+        {/* TOP RIGHT PROFILE / LOGIN BUTTON (Apple style) */}
+        <div className="pointer-events-auto shrink-0 ml-auto">
+          {isAuthenticated && user ? (
+            <div className="bg-white/90 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 p-1.5 flex items-center">
+              <button
+                type="button"
+                onClick={() => setIsProfileOpen(true)}
+                className="flex items-center gap-2 py-1 px-2.5 rounded-xl hover:bg-zinc-100 transition-colors cursor-pointer"
+              >
+                <div className="w-7 h-7 shrink-0 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center">
+                  {user.username.charAt(0).toUpperCase()}
+                </div>
+                <span className="text-xs font-semibold text-zinc-800 whitespace-nowrap">
+                  Lvl {user.level}
+                </span>
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsAuthOpen(true)}
+              className="flex items-center gap-2 py-2.5 px-4 bg-white/90 hover:bg-white active:scale-95 text-zinc-800 backdrop-blur-xl rounded-2xl shadow-lg border border-black/5 text-xs font-semibold transition-all cursor-pointer group"
+            >
+              <div className="w-6 h-6 shrink-0 rounded-full bg-zinc-100 group-hover:bg-blue-50 text-zinc-500 group-hover:text-[#007aff] flex items-center justify-center transition-colors">
+                <UserIcon className="w-3.5 h-3.5" />
+              </div>
+              <span className="whitespace-nowrap">Entrar</span>
+            </button>
+          )}
         </div>
-      )}
+      </div>
 
       {/* FLOATING ACTION BUTTON (Add Toilet) */}
       <div className="absolute bottom-6 left-6 z-20">
