@@ -91,13 +91,27 @@ GET http://localhost:18080/users/me
 Accept: application/json
 Authorization: {{user_token}}
 
+> {%
+    client.global.set("user_id", response.body.uuid);
+%}
+
+### Find a user by exact username
+GET http://localhost:18080/users?username=user
+Accept: application/json
+Authorization: {{user_token}}
+
+### Get a user's public profile by UUID
+GET http://localhost:18080/users/{{user_id}}
+Accept: application/json
+Authorization: {{user_token}}
+
 ### List all achievements
 GET http://localhost:18080/achievements
 Accept: application/json
 Authorization: {{user_token}}
 
 ### Get user unlocked achievements
-GET http://localhost:18080/users/00000000-0000-0000-0000-000000000002/achievements
+GET http://localhost:18080/users/{{user_id}}/achievements
 Accept: application/json
 Authorization: {{user_token}}
 

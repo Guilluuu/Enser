@@ -7,6 +7,7 @@ import gal.usc.etse.es.shitRun.repository.RoleRepository;
 import gal.usc.etse.es.shitRun.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -17,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @NullMarked
@@ -34,16 +37,24 @@ public class UserService implements UserDetailsService {
         return userRepository.findByUsername(username).orElseThrow(() -> new UsernameNotFoundException(username));
     }
 
-    public List<User> get() {
+    public List<User> list(@Nullable String username) {
+        if (username != null) {
+            return userRepository.findByUsername(username).map(User::from).stream().toList();
+        }
         return userRepository.findAll().stream().map(User::from).toList();
     }
 
-    public Page<User> get(PageRequest page) {
-        return userRepository.findAll(page).map(User::from);
+    public Page<User> list(PageRequest page, @Nullable String username) {
+        var matches = username == null ? userRepository.findAll(page) : userRepository.findByUsername(username, page);
+        return matches.map(User::from);
     }
 
-    public User get(String username) {
+    public User getByUsername(String username) {
         return User.from(loadUserByUsername(username));
+    }
+
+    public Optional<User> findById(UUID id) {
+        return userRepository.findById(id).map(User::from);
     }
 
     @Transactional(rollbackFor = DuplicateUserException.class)

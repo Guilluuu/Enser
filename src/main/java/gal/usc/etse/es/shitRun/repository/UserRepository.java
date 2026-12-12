@@ -2,6 +2,8 @@ package gal.usc.etse.es.shitRun.repository;
 
 import gal.usc.etse.es.shitRun.model.entity.User;
 import org.jspecify.annotations.NullMarked;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import org.springframework.data.jpa.repository.Lock;
@@ -20,6 +22,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByUuidForUpdate(@Param("id") UUID id);
 
     Optional<User> findByUsername(String username);
+
+    Page<User> findByUsername(String username, Pageable pageable);
 
     Optional<User> findByEmail(String email);
 

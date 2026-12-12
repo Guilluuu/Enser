@@ -121,7 +121,7 @@ class PublicReadSecurityTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/users/me", "/users/{id}/reviews", "/users/{id}/achievements"})
+    @ValueSource(strings = {"/users/me", "/users/{id}", "/users/{id}/reviews", "/users/{id}/achievements"})
     void userReadsRemainPrivate(String route) throws Exception {
         mvc.perform(get(route, ID)).andExpect(status().isUnauthorized());
     }
@@ -131,20 +131,26 @@ class PublicReadSecurityTest {
         var users = context.getBean(UserService.class);
         var ownProfile = new User(ID, "member", "unused-test-password", "member@example.test", 0, 0, null, Set.of("USER"));
         var otherProfile = new User(UUID.randomUUID(), "other", null, "other@example.test", 0, 0, null, Set.of("USER"));
-        when(users.get("member")).thenReturn(ownProfile);
-        when(users.get("other")).thenReturn(otherProfile);
-        when(users.get()).thenReturn(List.of(otherProfile));
+        when(users.getByUsername("member")).thenReturn(ownProfile);
+        when(users.findById(otherProfile.uuid())).thenReturn(Optional.of(otherProfile));
+        when(users.list(null)).thenReturn(List.of(otherProfile));
+        when(users.list("other")).thenReturn(List.of(otherProfile));
         var member = user("member").roles("USER");
 
         mvc.perform(get("/users/me").with(member)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("member@example.test"))
                 .andExpect(jsonPath("$.roles[0]").value("USER"))
                 .andExpect(jsonPath("$.password").doesNotHaveJsonPath());
-        mvc.perform(get("/users/other").with(member)).andExpect(status().isOk())
+        mvc.perform(get("/users/{id}", otherProfile.uuid()).with(member)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("other"))
                 .andExpect(jsonPath("$.email").doesNotHaveJsonPath());
+        mvc.perform(get("/users/{id}", UUID.randomUUID()).with(member)).andExpect(status().isNotFound());
+        mvc.perform(get("/users/other").with(member)).andExpect(status().isBadRequest());
         mvc.perform(get("/users").header("API-Version", "0").with(member)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].username").value("other"))
+                .andExpect(jsonPath("$[0].email").doesNotHaveJsonPath());
+        mvc.perform(get("/users").param("username", "other").header("API-Version", "0").with(member))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].uuid").value(otherProfile.uuid().toString()))
                 .andExpect(jsonPath("$[0].email").doesNotHaveJsonPath());
         mvc.perform(get("/users").param("sort", "email").with(member)).andExpect(status().isBadRequest());
     }

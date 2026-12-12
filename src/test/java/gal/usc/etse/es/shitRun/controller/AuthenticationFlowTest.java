@@ -85,7 +85,9 @@ class AuthenticationFlowTest {
         when(context.getBean(UserService.class).create(any())).thenReturn(user);
         mvc.perform(post("/auth/register").contentType("application/json")
                         .content("{\"username\":\"alice\",\"password\":\"test-only\",\"email\":\"alice@example.test\"}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.password").doesNotExist())
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "http://localhost/users/" + user.uuid()))
+                .andExpect(jsonPath("$.password").doesNotExist())
                 .andExpect(content().string(not(containsString("hash-test-only"))));
         mvc.perform(post("/auth/register").contentType("application/json").content("{}"))
                 .andExpect(status().isBadRequest());

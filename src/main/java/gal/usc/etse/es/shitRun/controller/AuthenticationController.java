@@ -102,7 +102,7 @@ public class AuthenticationController {
     public ResponseEntity<User> register(@RequestBody @Validated(User.Registration.class) User user) throws DuplicateUserException {
         User createdUser = users.create(user);
 
-        return ResponseEntity.created(MvcUriComponentsBuilder.fromMethodName(UserController.class, "getUser", user.username()).build().toUri())
+        return ResponseEntity.created(MvcUriComponentsBuilder.fromMethodName(UserController.class, "getUser", createdUser.uuid()).build().toUri())
                 .body(createdUser);
     }
 
