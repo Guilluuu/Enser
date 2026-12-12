@@ -105,7 +105,6 @@ class GamificationTransactionTest {
         var review = reviewService.create(toiletId, reviewInput(), userId);
         assertRewardState(55, 1, 1);
         assertThrows(DuplicateReviewException.class, () -> reviewService.create(toiletId, reviewInput(), userId));
-        reviewService.update(review.id(), reviewInput(), userId);
         reviewService.patch(review.id(), mapper.readTree("""
                 [{"op":"replace","path":"/opinionText","value":"Editada"}]
                 """), userId);

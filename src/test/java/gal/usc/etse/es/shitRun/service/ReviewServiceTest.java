@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -26,7 +28,9 @@ class ReviewServiceTest {
     private final ToiletService toilets = mock(ToiletService.class);
     private final UserRepository users = mock(UserRepository.class);
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-    private final ReviewService service = new ReviewService(reviews, toilets, users, events, mock(ReviewPatch.class));
+    private final ReviewPatch patch = mock(ReviewPatch.class);
+    private final ReviewService service = new ReviewService(reviews, toilets, users, events, patch);
+    private final JsonNode patchOperations = new ObjectMapper().createArrayNode();
     private final UUID userId = UUID.randomUUID();
     private final UUID toiletId = UUID.randomUUID();
     private final UUID reviewId = UUID.randomUUID();
@@ -51,7 +55,8 @@ class ReviewServiceTest {
     void updatesOwnReviewAndPreservesIdentity() {
         when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.of(review));
         when(reviews.save(review)).thenReturn(review);
-        ReviewDto result = service.update(reviewId, input(), userId);
+        when(patch.apply(eq(patchOperations), any())).thenReturn(input());
+        ReviewDto result = service.patch(reviewId, patchOperations, userId);
         assertAll(
                 () -> assertEquals(reviewId, result.id()),
                 () -> assertEquals(userId, result.userId()),
@@ -79,7 +84,8 @@ class ReviewServiceTest {
         when(reviews.save(review)).thenReturn(review);
         ReviewDto cleared = new ReviewDto(null, null, null, null, 2, "", false, false,
                 2, 3, false, false, false, false, false, null);
-        ReviewDto result = service.update(reviewId, cleared, userId);
+        when(patch.apply(eq(patchOperations), any())).thenReturn(cleared);
+        ReviewDto result = service.patch(reviewId, patchOperations, userId);
         assertEquals("", result.opinionText());
         assertFalse(result.hasPaper() || result.isAccessible() || result.hasMirror() || result.hasDryer()
                 || result.hasShowers() || result.hasDiaperTable() || result.hasBenches());
@@ -90,26 +96,27 @@ class ReviewServiceTest {
     @Test
     void rejectsAnotherUsersReviewBeforeChangingAnything() {
         when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.of(review));
-        assertThrows(AccessDeniedException.class, () -> service.update(reviewId, input(), UUID.randomUUID()));
+        assertThrows(AccessDeniedException.class, () -> service.patch(reviewId, patchOperations, UUID.randomUUID()));
         assertEquals(1, review.getStars());
         verify(reviews, never()).save(any());
-        verifyNoInteractions(toilets, users, events);
+        verifyNoInteractions(patch, toilets, users, events);
     }
 
     @Test
     void rejectsMissingReview() {
         when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.empty());
-        assertThrows(ReviewNotFoundException.class, () -> service.update(reviewId, input(), userId));
+        assertThrows(ReviewNotFoundException.class, () -> service.patch(reviewId, patchOperations, userId));
         verify(reviews, never()).save(any());
-        verifyNoInteractions(toilets, users, events);
+        verifyNoInteractions(patch, toilets, users, events);
     }
 
     @Test
     void editingNeverAwardsPointsOrAchievements() {
         when(reviews.findByIdForUpdate(reviewId)).thenReturn(Optional.of(review));
         when(reviews.save(review)).thenReturn(review);
-        service.update(reviewId, input(), userId);
-        service.update(reviewId, input(), userId);
+        when(patch.apply(eq(patchOperations), any())).thenReturn(input());
+        service.patch(reviewId, patchOperations, userId);
+        service.patch(reviewId, patchOperations, userId);
         verifyNoInteractions(events);
     }
 

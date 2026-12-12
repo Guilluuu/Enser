@@ -7,6 +7,8 @@ import gal.usc.etse.es.shitRun.service.ReviewService;
 import gal.usc.etse.es.shitRun.service.ReviewPatch;
 import gal.usc.etse.es.shitRun.service.ToiletService;
 import jakarta.persistence.EntityManager;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
@@ -16,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
+import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -30,7 +33,9 @@ import static org.mockito.Mockito.*;
 @EnabledIfEnvironmentVariable(named = "ENSER_TEST_DB_URL", matches = ".+")
 class ReviewCursorPaginationTest {
     private static SessionFactory factory;
+    private static ValidatorFactory validators;
     private static final List<String> sql = new ArrayList<>();
+    private final ObjectMapper mapper = new ObjectMapper();
     private EntityManager em;
     private ReviewService service;
     private UUID toiletId;
@@ -56,11 +61,13 @@ class ReviewCursorPaginationTest {
             return statement;
         });
         factory = config.buildSessionFactory();
+        validators = Validation.buildDefaultValidatorFactory();
     }
 
     @AfterAll
     static void closeDatabase() {
         if (factory != null) factory.close();
+        if (validators != null) validators.close();
     }
 
     @BeforeEach
@@ -76,7 +83,8 @@ class ReviewCursorPaginationTest {
         toiletId = toilet.getId();
         em.getTransaction().commit();
         service = new ReviewService(new JpaRepositoryFactory(em).getRepository(ReviewRepository.class),
-                mock(ToiletService.class), mock(UserRepository.class), mock(ApplicationEventPublisher.class), mock(ReviewPatch.class));
+                mock(ToiletService.class), mock(UserRepository.class), mock(ApplicationEventPublisher.class),
+                new ReviewPatch(mapper, validators.getValidator()));
     }
 
     @AfterEach
@@ -136,9 +144,11 @@ class ReviewCursorPaginationTest {
         seed(11);
         ReviewCursorPage first = service.getByToiletCursor(toiletId, null, 10);
         ReviewDto last = first.content().getLast();
+        var operations = mapper.readTree("""
+                [{"op":"add","path":"/opinionText","value":"Edited"}]
+                """);
         em.getTransaction().begin();
-        service.update(last.id(), new ReviewDto(null, null, null, null, 5, "Edited", false, false,
-                3, 3, false, false, false, false, false, null), userId);
+        service.patch(last.id(), operations, userId);
         em.getTransaction().commit();
         assertEquals(first.content().stream().map(ReviewDto::id).toList(),
                 service.getByToiletCursor(toiletId, null, 10).content().stream().map(ReviewDto::id).toList());

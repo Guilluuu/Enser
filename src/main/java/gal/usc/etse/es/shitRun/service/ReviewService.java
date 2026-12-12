@@ -63,11 +63,6 @@ public class ReviewService {
     }
 
     @Transactional
-    public ReviewDto update(UUID id, ReviewDto dto, UUID userId) {
-        return update(getOwnedReview(id, userId), dto);
-    }
-
-    @Transactional
     public ReviewDto patch(UUID id, JsonNode operations, UUID userId) {
         Review review = getOwnedReview(id, userId);
         ReviewDto patched = reviewPatch.apply(operations, ReviewDto.from(review));

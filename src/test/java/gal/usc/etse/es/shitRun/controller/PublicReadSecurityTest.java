@@ -150,7 +150,6 @@ class PublicReadSecurityTest {
         var requests = List.of(
                 post("/toilets").contentType("application/json").content("{\"latitude\":42,\"longitude\":-8,\"city\":\"Santiago\",\"hasGoldenCrown\":false}"),
                 post("/toilets/{id}/reviews", ID).contentType("application/json").content(FORM),
-                put("/reviews/{id}", ID).contentType("application/json").content(FORM),
                 patch("/reviews/{id}", ID).contentType("application/json-patch+json").content("[]"),
                 multipart("/toilets/{id}/images", ID).file(new MockMultipartFile("file", "photo.png", "image/png", new byte[]{1})));
         for (var request : requests) {

@@ -62,30 +62,14 @@ public class ReviewController {
     @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "404", description = "Unknown review",
             content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "400", description = "Invalid review",
-            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
-    @PutMapping(path = "reviews/{id}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("hasAuthority('review:update')")
-    @Operation(summary = "Update your review", description = "Edit your own review and recalculate toilet statistics without awarding XP")
-    public ResponseEntity<ReviewDto> update(
-            @PathVariable UUID id,
-            @RequestBody @Valid ReviewDto reviewDto,
-            Authentication authentication
-    ) {
-        User user = userService.loadUserByUsername(authentication.getName());
-        return ResponseEntity.ok(reviewService.update(id, reviewDto, user.getUuid()));
-    }
-
-    @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
-    @ApiResponse(responseCode = "404", description = "Unknown review",
-            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "400", description = "Invalid JSON Patch or resulting review",
             content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
             content = @Content(mediaType = "application/json-patch+json", array = @ArraySchema(schema = @Schema(type = "object")), examples = @io.swagger.v3.oas.annotations.media.ExampleObject(value = "[{\"op\":\"replace\",\"path\":\"/stars\",\"value\":4}]")))
     @PatchMapping(path = "reviews/{id}", consumes = "application/json-patch+json", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('review:update')")
-    @Operation(summary = "Partially update your review", description = "Apply JSON-Patch to editable fields; only the author can edit. Scores and flags are required; opinionText may be removed.")
+    @Operation(summary = "Edit your review with JSON Patch",
+            description = "Only the author can edit. Scores and flags are required; opinionText may be removed. Recalculates toilet statistics without awarding XP.")
     public ResponseEntity<ReviewDto> patch(
             @PathVariable UUID id,
             @RequestBody JsonNode operations,
