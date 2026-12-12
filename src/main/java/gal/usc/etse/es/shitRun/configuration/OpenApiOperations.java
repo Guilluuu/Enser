@@ -5,6 +5,7 @@ import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.media.IntegerSchema;
+import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.QueryParameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
@@ -54,6 +55,11 @@ class OpenApiOperations {
         return api -> {
             api.getComponents().getSecuritySchemes().get("refresh")
                     .setName(local ? "EnserLocalRefreshToken" : "__Secure-RefreshToken");
+            // Springdoc unwraps Page<User> without carrying the controller's public view into its items.
+            Schema<?> usersPage = api.getComponents().getSchemas().get("PagedModelUser");
+            if (usersPage != null) {
+                usersPage.getProperties().get("content").getItems().set$ref("#/components/schemas/User_Public");
+            }
             if (google) {
                 var start = redirect("Start Google sign-in", "302", "Redirect to Google");
                 var callback = redirect("Finish Google sign-in", "303", "Redirect to /?googleAuth= with the result");

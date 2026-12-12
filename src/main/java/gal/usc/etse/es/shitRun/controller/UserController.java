@@ -52,20 +52,20 @@ public class UserController {
     ) {
         return ResponseEntity.ok(
                 users.get(
-                        PageRequests.of(page, pagesize, sort, Set.of("uuid", "username", "email", "points", "level", "createdAt"))
+                        PageRequests.of(page, pagesize, sort, Set.of("uuid", "username", "points", "level", "createdAt"))
                 )
         );
     }
 
-    @Operation(summary = "Read the current user")
+    @Operation(summary = "Read the current user", description = "Returns the authenticated user's profile, including their email and roles.")
     @GetMapping(path = "me", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("isAuthenticated()")
-    @JsonView(User.Views.Public.class)
+    @JsonView(User.Views.Private.class)
     public ResponseEntity<User> getMe(Authentication authentication) {
         return ResponseEntity.ok(users.get(authentication.getName()));
     }
 
-    @Operation(summary = "Read a user by username")
+    @Operation(summary = "Read a user by username", description = "Returns the user's public profile.")
     @GetMapping(path = "{username}", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('USER')")
     @JsonView(User.Views.Public.class)

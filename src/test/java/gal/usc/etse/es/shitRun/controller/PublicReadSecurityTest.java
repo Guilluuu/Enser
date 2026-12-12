@@ -1,5 +1,6 @@
 package gal.usc.etse.es.shitRun.controller;
 
+import gal.usc.etse.es.shitRun.configuration.APIConfiguration;
 import gal.usc.etse.es.shitRun.configuration.SecurityConfiguration;
 import gal.usc.etse.es.shitRun.configuration.WebMvcConfig;
 import gal.usc.etse.es.shitRun.filter.JWTFilter;
@@ -33,6 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
@@ -124,6 +126,29 @@ class PublicReadSecurityTest {
         mvc.perform(get(route, ID)).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void emailIsVisibleOnlyInTheAuthenticatedUsersOwnProfile() throws Exception {
+        var users = context.getBean(UserService.class);
+        var ownProfile = new User(ID, "member", "unused-test-password", "member@example.test", 0, 0, null, Set.of("USER"));
+        var otherProfile = new User(UUID.randomUUID(), "other", null, "other@example.test", 0, 0, null, Set.of("USER"));
+        when(users.get("member")).thenReturn(ownProfile);
+        when(users.get("other")).thenReturn(otherProfile);
+        when(users.get()).thenReturn(List.of(otherProfile));
+        var member = user("member").roles("USER");
+
+        mvc.perform(get("/users/me").with(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("member@example.test"))
+                .andExpect(jsonPath("$.roles[0]").value("USER"))
+                .andExpect(jsonPath("$.password").doesNotHaveJsonPath());
+        mvc.perform(get("/users/other").with(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("other"))
+                .andExpect(jsonPath("$.email").doesNotHaveJsonPath());
+        mvc.perform(get("/users").header("API-Version", "0").with(member)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].username").value("other"))
+                .andExpect(jsonPath("$[0].email").doesNotHaveJsonPath());
+        mvc.perform(get("/users").param("sort", "email").with(member)).andExpect(status().isBadRequest());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "{\"latitude\":42,\"longitude\":-8,\"city\":\"Santiago\"}",
@@ -194,7 +219,7 @@ class PublicReadSecurityTest {
 
     @Configuration @EnableWebMvc @EnableWebSecurity
     @Import({SecurityConfiguration.class, WebMvcConfig.class, RateLimitingInterceptor.class, RateLimitingService.class,
-            ToiletController.class, ReviewController.class,
+            APIConfiguration.class, ToiletController.class, ReviewController.class, UserController.class,
             ToiletImageController.class, AchievementController.class, ErrorController.class})
     static class Config {
         @Bean static ApplicationConversionService conversionService() { return new ApplicationConversionService(); }

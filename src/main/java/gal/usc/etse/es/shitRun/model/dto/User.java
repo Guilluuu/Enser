@@ -22,7 +22,7 @@ public record User(
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
         @NotBlank(groups = {Registration.class, Login.class})
         String password,
-        @JsonView(Views.Public.class)
+        @JsonView(Views.Private.class)
         @NotBlank(groups = Registration.class) @Email(groups = Registration.class)
         String email,
         @JsonView(Views.Public.class)
