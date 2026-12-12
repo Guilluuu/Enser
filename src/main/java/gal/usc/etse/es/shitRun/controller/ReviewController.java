@@ -42,12 +42,12 @@ public class ReviewController {
             content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "201", description = "Created", useReturnTypeSchema = true,
             headers = {@Header(name = "Location", description = "URI of the created resource", schema = @Schema(type = "string"))})
-    @PostMapping(path = "toilets/{toiletId}/reviews", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(path = "toilets/{id}/reviews", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('review:create')")
     @RateLimited(perMinute = 10, perDay = 100)
     @Operation(summary = "Submit a review", description = "Rate and review a toilet, updating its average stars, tier, and gaining user XP")
     public ResponseEntity<ReviewDto> create(
-            @PathVariable UUID toiletId,
+            @PathVariable("id") UUID toiletId,
             @RequestBody @Valid ReviewDto reviewDto,
             Authentication authentication
     ) {

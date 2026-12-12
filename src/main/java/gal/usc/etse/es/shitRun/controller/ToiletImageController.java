@@ -43,12 +43,12 @@ public class ToiletImageController {
     @ApiResponse(responseCode = "404", description = "Unknown toilet",
             content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "201", description = "Created", useReturnTypeSchema = true)
-    @PostMapping(path = "toilets/{toiletId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(path = "toilets/{id}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('toilet_image:create')")
     @RateLimited(perMinute = 5, perDay = 50)
     @Operation(summary = "Upload photo", description = "Multipart field file: JPEG, PNG, GIF, WebP, BMP or AVIF, 1 byte to 10 MiB. Grants gamification points.")
     public ResponseEntity<ToiletImageDto> upload(
-            @PathVariable UUID toiletId,
+            @PathVariable("id") UUID toiletId,
             @RequestParam("file") MultipartFile file,
             Authentication authentication
     ) throws IOException {
