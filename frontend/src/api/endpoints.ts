@@ -64,7 +64,7 @@ export const toiletsApi = {
 
 export const reviewsApi = {
   getReviewsByCursor: async (toiletId: string, cursor: string | null, signal?: AbortSignal): Promise<CursorPageResponse<Review>> => {
-    const res = await api.get(`/toilets/${toiletId}/reviews/cursor`, { params: { cursor, size: 10 }, signal });
+    const res = await api.get(`/toilets/${toiletId}/reviews`, { params: { cursor, size: 10 }, signal });
     return res.data;
   },
   createReview: async (toiletId: string, data: CreateReviewRequest): Promise<Review> => {

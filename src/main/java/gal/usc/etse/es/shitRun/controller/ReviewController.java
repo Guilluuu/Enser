@@ -83,7 +83,7 @@ public class ReviewController {
             content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
             content = @Content(mediaType = "application/json-patch+json", array = @ArraySchema(schema = @Schema(type = "object")), examples = @io.swagger.v3.oas.annotations.media.ExampleObject(value = "[{\"op\":\"replace\",\"path\":\"/stars\",\"value\":4}]")))
-    @PatchMapping(path = {"reviews/{id}", "api/reviews/{id}"}, consumes = "application/json-patch+json", produces = MediaType.APPLICATION_JSON_VALUE)
+    @PatchMapping(path = "reviews/{id}", consumes = "application/json-patch+json", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('review:update')")
     @Operation(summary = "Partially update your review", description = "Apply JSON-Patch to editable fields; only the author can edit. Scores and flags are required; opinionText may be removed.")
     public ResponseEntity<ReviewDto> patch(

@@ -10,8 +10,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.domain.Limit;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -56,9 +54,10 @@ class ToiletReviewCursorControllerTest {
     @Test
     void defaultsToTenAndSerializesTerminalCursorAsNull() throws Exception {
         when(reviews.findLatestByToiletId(eq(toiletId), any())).thenReturn(List.of());
-        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
+        mvc.perform(get("/toilets/{id}/reviews", toiletId).with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty())
                 .andExpect(jsonPath("$.hasMore").value(false))
+                .andExpect(jsonPath("$.totalElements").doesNotExist())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("\"nextCursor\":null")));
         verify(reviews).findLatestByToiletId(toiletId, Limit.of(11));
     }
@@ -68,18 +67,18 @@ class ToiletReviewCursorControllerTest {
         Review review = new Review().setId(UUID.randomUUID()).setToilet(new Toilet().setId(toiletId))
                 .setCreatedAt(LocalDateTime.of(2026, 10, 28, 12, 0));
         when(reviews.findLatestByToiletId(eq(toiletId), any())).thenReturn(List.of(review, review));
-        String response = mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).param("size", "1")
+        String response = mvc.perform(get("/toilets/{id}/reviews", toiletId).param("size", "1")
                         .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.hasMore").value(true))
                 .andExpect(jsonPath("$.content[0].id").value(review.getId().toString()))
                 .andReturn().getResponse().getContentAsString();
         String cursor = new tools.jackson.databind.ObjectMapper().readTree(response).get("nextCursor").asString();
         when(reviews.findAfterByToiletId(eq(toiletId), any(), any(), any())).thenReturn(List.of());
-        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).param("cursor", cursor)
+        mvc.perform(get("/toilets/{id}/reviews", toiletId).param("cursor", cursor)
                         .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
                 .andExpect(status().isOk());
         verify(reviews).findAfterByToiletId(toiletId, review.getCreatedAt(), review.getId(), Limit.of(11));
-        mvc.perform(get("/toilets/{id}/reviews/cursor", UUID.randomUUID()).param("cursor", cursor)
+        mvc.perform(get("/toilets/{id}/reviews", UUID.randomUUID()).param("cursor", cursor)
                         .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
                 .andExpect(status().isBadRequest());
     }
@@ -87,16 +86,16 @@ class ToiletReviewCursorControllerTest {
     @Test
     void invalidParametersReturnBadRequest() throws Exception {
         for (String size : List.of("0", "-1", "101", "abc", "1.5", "2147483648")) {
-            mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).param("size", size)
+            mvc.perform(get("/toilets/{id}/reviews", toiletId).param("size", size)
                             .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
                     .andExpect(status().isBadRequest());
         }
         for (String cursor : List.of("", " ", "bad-cursor", "a".repeat(257))) {
-            mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId).param("cursor", cursor)
+            mvc.perform(get("/toilets/{id}/reviews", toiletId).param("cursor", cursor)
                             .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
                     .andExpect(status().isBadRequest());
         }
-        mvc.perform(get("/toilets/not-a-uuid/reviews/cursor")
+        mvc.perform(get("/toilets/not-a-uuid/reviews")
                         .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(reviews);
@@ -105,23 +104,17 @@ class ToiletReviewCursorControllerTest {
     @Test
     void cursorReadsArePublicEvenWithoutReadPermission() throws Exception {
         when(reviews.findLatestByToiletId(eq(toiletId), any())).thenReturn(List.of());
-        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId)).andExpect(status().isOk());
-        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId)
+        mvc.perform(get("/toilets/{id}/reviews", toiletId)).andExpect(status().isOk());
+        mvc.perform(get("/toilets/{id}/reviews", toiletId)
                         .with(user("writer").authorities(new SimpleGrantedAuthority("review:create"))))
                 .andExpect(status().isOk());
         verify(reviews, times(2)).findLatestByToiletId(toiletId, Limit.of(11));
     }
 
     @Test
-    void legacyEndpointStillReturnsNumberedPage() throws Exception {
-        when(reviews.findByToiletId(eq(toiletId), any(org.springframework.data.domain.Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(2, 5), 0));
-        mvc.perform(get("/toilets/{id}/reviews", toiletId).param("page", "2").param("size", "5")
-                        .with(user("reader").authorities(new SimpleGrantedAuthority("review:read"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty())
-                .andExpect(jsonPath("$.number").value(2)).andExpect(jsonPath("$.size").value(5))
-                .andExpect(jsonPath("$.totalElements").value(0));
-        verify(reviews, never()).findLatestByToiletId(any(), any());
+    void previousCursorPathIsNoLongerMapped() throws Exception {
+        mvc.perform(get("/toilets/{id}/reviews/cursor", toiletId)).andExpect(status().isNotFound());
+        verifyNoInteractions(reviews);
     }
 
     @Configuration

@@ -7,7 +7,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import com.fasterxml.jackson.annotation.JsonView;
 import gal.usc.etse.es.shitRun.model.dto.CreateToiletRequest;
 import gal.usc.etse.es.shitRun.model.dto.NearestToiletDto;
-import gal.usc.etse.es.shitRun.model.dto.ReviewDto;
 import gal.usc.etse.es.shitRun.model.dto.ReviewCursorPage;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.Valid;
@@ -136,46 +135,22 @@ public class ToiletController {
                 .body(created);
     }
 
-    @ApiResponse(responseCode = "200", description = "Highest rated toilet", useReturnTypeSchema = true)
-    @ApiResponse(responseCode = "404", description = "No toilet for the requested city", content = @Content)
     @GetMapping(path = "month", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("permitAll()")
-    @Operation(summary = "Get toilet of the month", description = "Retrieve the highest rated toilet (golden crown) for a given city")
+    @Operation(summary = "Get toilet of the month",
+            description = "Retrieve the toilet awarded the golden crown by the monthly scheduled task for a given city.")
+    @ApiResponse(responseCode = "200", description = "The city's crowned toilet", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "404", description = "The city has no crowned toilet", content = @Content)
     public ResponseEntity<ToiletDto> getToiletOfTheMonth(@RequestParam String city) {
         return toiletService.getToiletOfTheMonth(city)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    @ApiResponse(responseCode = "204", description = "Monthly distinction recalculated", content = @Content)
-    @PostMapping(path = "month/recalculate")
-    @PreAuthorize("hasAuthority('toilet:update')")
-    @Operation(summary = "Recalculate toilet of the month", description = "Admin action to recalculate golden crown distinction for a city")
-    public ResponseEntity<Void> recalculateMonth(@RequestParam String city) {
-        toiletService.recalculateGoldenCrown(city);
-        return ResponseEntity.noContent().build();
-    }
-
-    @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
-    @ApiResponse(responseCode = "400", description = "Invalid page or size",
-            content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
-    @GetMapping(path = "{id}/reviews", produces = MediaType.APPLICATION_JSON_VALUE)
-    @PreAuthorize("permitAll()")
-    @Operation(summary = "Get toilet reviews", description = "Retrieve paginated list of reviews for a toilet")
-    public ResponseEntity<Page<ReviewDto>> getReviews(
-            @PathVariable UUID id,
-            @RequestParam(value = "page", required = false, defaultValue = "0") int page,
-            @RequestParam(value = "size", required = false, defaultValue = "10") int pagesize
-    ) {
-        return ResponseEntity.ok(
-                reviewService.getByToilet(id, PageRequests.of(page, pagesize, List.of("-createdAt"), Set.of("createdAt")))
-        );
-    }
-
     @ApiResponse(responseCode = "200", description = "OK", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "Invalid cursor or page size",
             content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
-    @GetMapping(path = "{id}/reviews/cursor", produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping(path = "{id}/reviews", produces = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("permitAll()")
     @Operation(summary = "Get toilet reviews by cursor", description = "Newest first (createdAt DESC, id DESC). Omit cursor for the first page; size must be 1–100 (default 10).")
     public ResponseEntity<ReviewCursorPage> getReviewsByCursor(

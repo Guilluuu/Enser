@@ -68,6 +68,7 @@ class GamificationTransactionTest {
     @TempDir static Path uploads;
     @Autowired private ReviewService reviewService;
     @Autowired private ToiletImageService imageService;
+    @Autowired private ToiletService toiletService;
     @Autowired private UserRepository users;
     @Autowired private ToiletRepository toilets;
     @Autowired private ReviewRepository reviews;
@@ -241,10 +242,13 @@ class GamificationTransactionTest {
         assertTrue(ShitRunApplication.class.isAnnotationPresent(EnableScheduling.class));
         String firstCity = "Santiago " + UUID.randomUUID();
         String secondCity = "Lugo " + UUID.randomUUID();
-        var firstWinner = saveCandidate(firstCity, 4.9f, true);
+        var firstWinner = saveCandidate(firstCity, 4.9f, false);
         var firstLoser = saveCandidate(firstCity, 4.0f, true);
         var secondWinner = saveCandidate(secondCity, 3.5f, false);
-        var secondLoser = saveCandidate(secondCity, 3.0f, true);
+        var secondLoser = saveCandidate(secondCity, 3.0f, false);
+
+        assertEquals(firstLoser, toiletService.getToiletOfTheMonth(firstCity).orElseThrow().id());
+        assertTrue(toiletService.getToiletOfTheMonth(secondCity).isEmpty());
 
         var task = scheduledTasks.getScheduledTasks().stream()
                 .map(scheduled -> scheduled.getTask())
@@ -260,6 +264,11 @@ class GamificationTransactionTest {
         assertFalse(toilets.findById(firstLoser).orElseThrow().isHasGoldenCrown());
         assertTrue(toilets.findById(secondWinner).orElseThrow().isHasGoldenCrown());
         assertFalse(toilets.findById(secondLoser).orElseThrow().isHasGoldenCrown());
+        assertEquals(firstWinner, toiletService.getToiletOfTheMonth(firstCity).orElseThrow().id());
+        assertEquals(secondWinner, toiletService.getToiletOfTheMonth(secondCity).orElseThrow().id());
+
+        toilets.save(toilets.findById(secondLoser).orElseThrow().setAverageStars(5.0f));
+        assertEquals(secondWinner, toiletService.getToiletOfTheMonth(secondCity).orElseThrow().id());
     }
 
     private UUID saveCandidate(String city, float stars, boolean crown) {

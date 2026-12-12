@@ -12,9 +12,7 @@ import gal.usc.etse.es.shitRun.repository.ReviewRepository;
 import gal.usc.etse.es.shitRun.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Limit;
-import org.springframework.data.domain.Pageable;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -106,10 +104,6 @@ public class ReviewService {
                 .setHasShowers(dto.hasShowers())
                 .setHasDiaperTable(dto.hasDiaperTable())
                 .setHasBenches(dto.hasBenches());
-    }
-
-    public Page<ReviewDto> getByToilet(UUID toiletId, Pageable pageable) {
-        return reviewRepository.findByToiletId(toiletId, pageable).map(ReviewDto::from);
     }
 
     @Transactional(readOnly = true)

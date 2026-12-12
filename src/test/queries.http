@@ -55,14 +55,17 @@ GET http://localhost:18080/toilets/month?city=Santiago de Compostela
 Accept: application/json
 Authorization: {{admin_token}}
 
-### Admin: Recalculate toilet of the month
-POST http://localhost:18080/toilets/month/recalculate?city=Santiago de Compostela
-Authorization: {{admin_token}}
-
-### Get reviews of a toilet
-GET http://localhost:18080/toilets/11111111-1111-1111-1111-111111111111/reviews
+### Get the first batch of toilet reviews
+GET http://localhost:18080/toilets/11111111-1111-1111-1111-111111111111/reviews?size=10
 Accept: application/json
-Authorization: {{admin_token}}
+
+> {%
+    client.global.set("reviews_cursor", response.body.nextCursor ?? "");
+%}
+
+### Get the next batch of toilet reviews when hasMore is true
+GET http://localhost:18080/toilets/11111111-1111-1111-1111-111111111111/reviews?size=10&cursor={{reviews_cursor}}
+Accept: application/json
 
 ### Post a review for a toilet (awards points + checks achievements)
 POST http://localhost:18080/toilets/22222222-2222-2222-2222-222222222222/reviews

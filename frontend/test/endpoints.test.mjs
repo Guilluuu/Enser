@@ -70,6 +70,22 @@ test('nearest toilet distinguishes an empty catalogue from a failed request', as
   await assert.rejects(toiletsApi.getNearest(0, 0), { code: 'ERR_NETWORK' });
 });
 
+test('reading reviews uses the collection URL for the first and next cursor pages', async () => {
+  const first = { content: [original], nextCursor: 'next-page', hasMore: true };
+  const last = { content: [], nextCursor: null, hasMore: false };
+  api.defaults.adapter = async (config) => {
+    assert.equal(config.method, 'get');
+    assert.equal(config.url, '/toilets/toilet-1/reviews');
+    assert.equal(config.params.size, 10);
+    if (config.params.cursor === null) return response(config, first);
+    assert.equal(config.params.cursor, first.nextCursor);
+    return response(config, last);
+  };
+  const page = await reviewsApi.getReviewsByCursor('toilet-1', null);
+  assert.deepEqual(page, first);
+  assert.deepEqual(await reviewsApi.getReviewsByCursor('toilet-1', page.nextCursor), last);
+});
+
 test('editing sends JSON-Patch with changed scores and false flags only', async () => {
   api.defaults.adapter = async (config) => {
     assert.equal(config.method, 'patch');

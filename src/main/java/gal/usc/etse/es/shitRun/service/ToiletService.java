@@ -123,16 +123,7 @@ public class ToiletService {
     }
 
     public Optional<ToiletDto> getToiletOfTheMonth(String city) {
-        return toiletRepository.findTopByCityIgnoreCase(city).map(ToiletDto::from);
-    }
-
-    @Transactional
-    public void recalculateGoldenCrown(String city) {
-        toiletRepository.removeAllGoldenCrownsByCity(city);
-        toiletRepository.findTopByCityIgnoreCase(city).ifPresent(toilet -> {
-            toilet.setHasGoldenCrown(true);
-            toiletRepository.save(toilet);
-        });
+        return toiletRepository.findFirstByCityIgnoreCaseAndHasGoldenCrownTrueOrderByIdAsc(city).map(ToiletDto::from);
     }
 
     @Scheduled(cron = "0 0 0 1 * *")
@@ -140,7 +131,8 @@ public class ToiletService {
     public void recalculateAllGoldenCrowns() {
         List<String> cities = toiletRepository.findDistinctCities();
         for (String city : cities) {
-            recalculateGoldenCrown(city);
+            toiletRepository.removeAllGoldenCrownsByCity(city);
+            toiletRepository.findTopByCityIgnoreCase(city).ifPresent(toilet -> toilet.setHasGoldenCrown(true));
         }
     }
 }

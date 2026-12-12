@@ -54,6 +54,8 @@ public interface ToiletRepository extends JpaRepository<Toilet, UUID> {
     @Query(value = "SELECT * FROM toilets t WHERE LOWER(t.city) = LOWER(:city) ORDER BY t.average_stars DESC LIMIT 1", nativeQuery = true)
     Optional<Toilet> findTopByCityIgnoreCase(@Param("city") String city);
 
+    Optional<Toilet> findFirstByCityIgnoreCaseAndHasGoldenCrownTrueOrderByIdAsc(String city);
+
     @Query("SELECT DISTINCT t.city FROM Toilet t WHERE t.city IS NOT NULL")
     List<String> findDistinctCities();
 

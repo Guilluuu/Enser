@@ -1,5 +1,3 @@
-# Frontend de EnSer
+# Frontend de Shit&Run
 
-React y Vite. Consulta [la configuración y las pruebas](../README.md).
-
-`npm run dev` inicia el cliente; `/api` y `/images` se redirigen al backend local.
+Ejecuta `npm run dev` para iniciar el cliente en modo desarrollo.

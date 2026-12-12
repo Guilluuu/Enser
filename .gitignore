@@ -4,7 +4,7 @@ build/
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/main/**/build/
 !**/src/test/**/build/
-/repomix-output.xml
+/Referencias/
 
 ### STS ###
 .apt_generated
@@ -36,6 +36,23 @@ out/
 
 ### VS Code ###
 .vscode/
+
+# Asistentes de IA e índices locales
+.agents/
+.claude/
+.codegraph/
+.codex/
+.cursor/
+.gemini/
+.opencode/
+AGENTS.md
+CLAUDE.md
+CODEX.md
+GEMINI.md
+/AUDIT.md
+/opencode.json
+/opencode.jsonc
+/repomix-output.*
 
 # Local credentials and signing keys
 .env

@@ -67,7 +67,6 @@ class PublicReadSecurityTest {
         when(toilets.getById(ID)).thenReturn(toilet);
         when(toilets.getInBoundingBox(any(), any(), any(), any())).thenReturn(List.of(toilet));
         when(toilets.getToiletOfTheMonth("Santiago")).thenReturn(Optional.of(toilet));
-        when(reviews.getByToilet(eq(ID), any())).thenAnswer(invocation -> Page.empty(invocation.getArgument(1)));
         when(reviews.getByToiletCursor(ID, null, 10)).thenReturn(new ReviewCursorPage(List.of(), null, false));
         when(reviews.getById(ID)).thenReturn(ReviewDto.from(new Review().setId(ID)));
         when(images.getByToilet(ID)).thenReturn(List.of());
@@ -80,7 +79,7 @@ class PublicReadSecurityTest {
     @ParameterizedTest
     @ValueSource(strings = {"/toilets", "/toilets/map?minLat=42&maxLat=43&minLng=-9&maxLng=-8",
             "/toilets/{id}", "/toilets/month?city=Santiago", "/toilets/{id}/reviews",
-            "/toilets/{id}/reviews/cursor", "/toilets/{id}/images", "/reviews/{id}", "/images/photo.png",
+            "/toilets/{id}/images", "/reviews/{id}", "/images/photo.png",
             "/achievements"})
     void readsWorkWithoutAuthenticationOrReadAuthorities(String route) throws Exception {
         mvc.perform(get(route, ID)).andExpect(status().isOk());
@@ -150,11 +149,9 @@ class PublicReadSecurityTest {
     @Test void writesRemainProtectedByAuthenticationAndPermissions() throws Exception {
         var requests = List.of(
                 post("/toilets").contentType("application/json").content("{\"latitude\":42,\"longitude\":-8,\"city\":\"Santiago\",\"hasGoldenCrown\":false}"),
-                post("/toilets/month/recalculate").param("city", "Santiago"),
                 post("/toilets/{id}/reviews", ID).contentType("application/json").content(FORM),
                 put("/reviews/{id}", ID).contentType("application/json").content(FORM),
                 patch("/reviews/{id}", ID).contentType("application/json-patch+json").content("[]"),
-                patch("/api/reviews/{id}", ID).contentType("application/json-patch+json").content("[]"),
                 multipart("/toilets/{id}/images", ID).file(new MockMultipartFile("file", "photo.png", "image/png", new byte[]{1})));
         for (var request : requests) {
             mvc.perform(request).andExpect(status().isUnauthorized());

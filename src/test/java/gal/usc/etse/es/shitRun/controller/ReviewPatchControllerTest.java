@@ -87,12 +87,11 @@ class ReviewPatchControllerTest {
     @AfterEach
     void close() { context.close(); }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"/api/reviews/{id}", "/reviews/{id}"})
-    void partiallyUpdatesBothDirectAndProxyRoutes(String route) throws Exception {
+    @Test
+    void partiallyUpdatesReview() throws Exception {
         User author = review.getUser();
         Toilet toilet = review.getToilet();
-        mvc.perform(patch(route, reviewId).with(user("owner").authorities(new SimpleGrantedAuthority("review:update")))
+        mvc.perform(patch("/reviews/{id}", reviewId).with(user("owner").authorities(new SimpleGrantedAuthority("review:update")))
                         .contentType(PATCH_TYPE).content("""
                                 [{"op":"replace","path":"/stars","value":5}]
                                 """))
@@ -222,7 +221,7 @@ class ReviewPatchControllerTest {
 
     @Test
     void anotherAuthorCannotPatchEvenWithUpdatePermission() throws Exception {
-        mvc.perform(patch("/api/reviews/{id}", reviewId).with(user("other")
+        mvc.perform(patch("/reviews/{id}", reviewId).with(user("other")
                         .authorities(new SimpleGrantedAuthority("review:update")))
                         .contentType(PATCH_TYPE).content("[]"))
                 .andExpect(status().isForbidden())
@@ -232,9 +231,9 @@ class ReviewPatchControllerTest {
 
     @Test
     void requiresAuthenticationAndUpdatePermission() throws Exception {
-        mvc.perform(patch("/api/reviews/{id}", reviewId).contentType(PATCH_TYPE).content("[]"))
+        mvc.perform(patch("/reviews/{id}", reviewId).contentType(PATCH_TYPE).content("[]"))
                 .andExpect(status().is4xxClientError());
-        mvc.perform(patch("/api/reviews/{id}", reviewId).with(user("owner")
+        mvc.perform(patch("/reviews/{id}", reviewId).with(user("owner")
                         .authorities(new SimpleGrantedAuthority("review:create")))
                         .contentType(PATCH_TYPE).content("[]"))
                 .andExpect(status().isForbidden());
@@ -244,7 +243,7 @@ class ReviewPatchControllerTest {
 
     @Test
     void missingReviewUsesExistingNotFoundHandler() throws Exception {
-        mvc.perform(patch("/api/reviews/{id}", UUID.randomUUID()).with(user("owner")
+        mvc.perform(patch("/reviews/{id}", UUID.randomUUID()).with(user("owner")
                         .authorities(new SimpleGrantedAuthority("review:update")))
                         .contentType(PATCH_TYPE).content("[]"))
                 .andExpect(status().isNotFound())
@@ -255,7 +254,7 @@ class ReviewPatchControllerTest {
     @Test
     void rejectsMalformedJsonAndWrongContentType() throws Exception {
         patchAsOwner("[{broken]").andExpect(status().isBadRequest());
-        mvc.perform(patch("/api/reviews/{id}", reviewId).with(user("owner")
+        mvc.perform(patch("/reviews/{id}", reviewId).with(user("owner")
                         .authorities(new SimpleGrantedAuthority("review:update")))
                         .contentType("application/json").content("[]"))
                 .andExpect(status().isUnsupportedMediaType());
@@ -263,7 +262,7 @@ class ReviewPatchControllerTest {
     }
 
     private org.springframework.test.web.servlet.ResultActions patchAsOwner(String body) throws Exception {
-        return mvc.perform(patch("/api/reviews/{id}", reviewId).with(user("owner")
+        return mvc.perform(patch("/reviews/{id}", reviewId).with(user("owner")
                         .authorities(new SimpleGrantedAuthority("review:update")))
                 .contentType(PATCH_TYPE).content(body));
     }
